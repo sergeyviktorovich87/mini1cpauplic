@@ -94,7 +94,7 @@ cleanup() {
       fi
     fi
     if [[ "$connected" == 1 ]] || docker network inspect mini1c-edge --format '{{range .Containers}}{{println .Name}}{{end}}' | grep -qx "$C"; then docker network disconnect mini1c-edge "$C" || true; fi
-    old_check rollback || echo 'RYADOM_HEALTH_NEEDS_ATTENTION'
+    old_check rollback || echo 'EXISTING_SERVICE_HEALTH_NEEDS_ATTENTION'
   fi
   docker exec "$C" rm -f "$candidate_path" >/dev/null 2>&1 || true
   rm -rf "$work"

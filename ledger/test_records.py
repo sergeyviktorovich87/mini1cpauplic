@@ -35,6 +35,28 @@ class Records(TestCase):
         from django.db import IntegrityError,transaction
         with self.assertRaises(IntegrityError),transaction.atomic():
             InvoiceSnapshot.objects.filter(invoice_id=i).update(seller={"name":"bad"})
+    def test_registry_details_separate_preserve_legacy(self):
+        from .models import PartyRegistryDetails
+        from .records import BUYER_KEYS
+        from .test_counterparty_lookup import INN,OGRN
+        registry={"ogrn":OGRN,"full_name":"ООО полное название","management_name":"Условный руководитель","management_post":"Директор","entrepreneur_name":""}
+        details=self.buyer(name="Old buyer",inn=INN,kpp="123456789",phone="manual")
+        data={"expected_revision":0,"party":str(self.pa.id),"details":details,"registry":registry}
+        r=self.post("/buyers",data);self.assertEqual(r.status_code,201);self.assertEqual(r.json()["registry"],registry)
+        self.assertEqual(set(PartyDetails.objects.get(party=self.pa).data),BUYER_KEYS)
+        self.assertEqual(self.post("/invoices",{"expected_revision":1,**self.inv()}).status_code,201)
+        self.assertEqual(set(InvoiceSnapshot.objects.get(invoice__party=self.pa).buyer),BUYER_KEYS)
+        # A legacy client edits the same entity without registry field: preserve stored values.
+        self.assertEqual(self.post("/buyers",{"expected_revision":2,"party":str(self.pa.id),"details":details|{"phone":"manual2"}}).status_code,201)
+        row=self.c.get(self.base+"/buyers?selected="+str(self.pa.pk),secure=True).json()["rows"][0]
+        self.assertEqual(row["registry"],registry);self.assertEqual(row["details"]["phone"],"manual2")
+        # A legacy release may have changed identity in-place: registry_for must hide stale metadata.
+        p=PartyDetails.objects.get(party=self.pa);p.data=details|{"kpp":"123456780"};p.save()
+        row=self.c.get(self.base+"/buyers?selected="+str(self.pa.pk),secure=True).json()["rows"][0]
+        self.assertEqual(row["registry"],{})
+        self.assertEqual(self.post("/buyers",{"expected_revision":3,"party":str(self.pa.id),"details":details|{"kpp":"123456780"}}).status_code,201)
+        self.assertFalse(PartyRegistryDetails.objects.filter(party=self.pa).exists())
+        self.assertEqual(self.post("/buyers",{"expected_revision":4,"party":str(self.pa.id),"details":details,"registry":registry|{"ogrn":"invalid"}}).status_code,400)
     def test_demo_cannot_turn_live_or_use_bank(self):
         self.assertEqual(self.post("/profile",{"expected_revision":0,"profile":self.profile(acc="123"),"demo":True}).status_code,400)
         self.assertEqual(self.post("/profile",{"expected_revision":0,"profile":self.profile(),"demo":False}).status_code,400)

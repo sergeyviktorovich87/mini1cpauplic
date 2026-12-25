@@ -47,7 +47,7 @@ function setup(role="owner",demo=false,profile=true){
  const controls=getInputs();context.controls=controls;context.formNode=getForm();
  Object.assign(controls.name,{value:"Ручное название"});controls.inn.value=active.inn;
  controls.kpp.value="";controls.phone.value="+0000000";controls.email.value="manual@example.invalid";controls.contract.value="Договор 12";controls.address.value="Ручной адрес";
- ev("var scope=buyerLookupScope(formNode)");
+ ev("var scope=buyerLookupScope(formNode);scope.baseProvenance=Object.fromEntries(Object.keys(BASE_IDENTITY_LABELS).map(k=>[k,{value:controls[k].value,identity:controls.inn.value+'|'+controls.kpp.value,source:'manual'}]))");
  // Explicit lookup: only INN payload, no secret, no party save. Two candidates, inactive explicit, no auto fill.
  responses.push(response(200,{found:[active,inactive],limited:true,revision:4}),session());
  await ev("run(()=>lookupBuyer(scope,controls))");
@@ -67,6 +67,49 @@ function setup(role="owner",demo=false,profile=true){
  assert.throws(()=>ev("lookupMatches({found:[active],limited:false,revision:4},active.inn,inactive.kpp)"));
  assert.throws(()=>ev("lookupMatches({found:[{...active,name:'а'.repeat(151)}],limited:false,revision:4},active.inn)"));
  assert.throws(()=>ev("lookupMatches({found:[{...active,kpp:770101001}],limited:false,revision:4},active.inn)"));
+ const prefix="123456789012",ogrn=prefix+String(BigInt(prefix)%11n%10n);
+ context.registry={full_name:"Полное название",ogrn,management_name:"Тестовый руководитель",management_post:"",entrepreneur_name:""};
+ assert.throws(()=>ev("lookupMatches({found:[{...active,registry:{...registry,ogrn:'invalid'}}],limited:false,revision:4},active.inn)"));
+ ev("scope.registryControls=Object.fromEntries(Object.keys(REGISTRY_LIMITS).map(k=>[k,controls['registry_'+k]]));scope.registryIdentity=controls.inn.value+'|'+controls.kpp.value;scope.registryProvenance=Object.fromEntries(Object.keys(REGISTRY_LIMITS).map(k=>[k,{value:'',identity:scope.registryIdentity,source:'auto'}]));scope.registryPanel=document.createElement('details');scope.registryControls.management_post.value='Ручная должность';scope.registryProvenance.management_post={value:'Ручная должность',identity:scope.registryIdentity,source:'manual'};");
+ assert.equal(ev("fillBuyerFromLookup(scope,controls,{...inactive,registry},{inn:inactive.inn,kpp:inactive.kpp})"),true);
+ assert.equal(controls.registry_management_name.value,"Тестовый руководитель");
+ assert.equal(controls.registry_management_post.value,"Ручная должность");
+ assert.equal(controls.registry_ogrn.value,ogrn);
+ // A→B without director/OGRN must not carry automatic A values into B.
+ const bIdentity="1234567894",ipIdentity="123456789047";
+ context.bResult={...active,inn:bIdentity,kpp:"123456789",registry:{full_name:"Организация B",ogrn:"",management_name:"",management_post:"",entrepreneur_name:""}};
+ controls.inn.value=bIdentity;controls.kpp.value="";
+ // Manual A field requires explicit confirmation; cancel leaves form untouched.
+ assert.equal(ev("fillBuyerFromLookup(scope,controls,bResult,{inn:bResult.inn,kpp:''})"),false);
+ assert.equal(controls.registry_management_name.value,"Тестовый руководитель");
+ ev("scope.registryControls.management_post.value='';scope.registryProvenance.management_post={value:'',identity:bResult.inn+'|',source:'manual'}");
+ assert.equal(ev("fillBuyerFromLookup(scope,controls,bResult,{inn:bResult.inn,kpp:''})"),true);
+ assert.equal(controls.registry_management_name.value,"");assert.equal(controls.registry_ogrn.value,"");
+ assert.equal(controls.registry_full_name.value,"Организация B");
+ assert.equal(controls.address.value,active.address);
+ assert.equal(ev("registryTransition({management_name:'A'},{management_name:{value:'A',identity:'A|',source:'auto'}},'B|').management_name.value"),"");
+ // Explicit manual rebind is possible only after user confirmation.
+ ev("window.confirm=()=>true");
+ assert.equal(ev("registryTransition({management_name:'Ручной'},{management_name:{value:'Ручной',identity:'A|',source:'manual'}},'B|').management_name.value"),"Ручной");
+ ev("window.confirm=()=>false");
+ // IP query deliberately omits stale legal-entity KPP. Selection clears it.
+ controls.inn.value=ipIdentity;controls.kpp.value="123456789";
+ context.ipResult={name:"ИП Тест",inn:ipIdentity,kpp:"",address:"",status:"ACTIVE",branch:"INDIVIDUAL",registry:{full_name:"ИП Тест",ogrn:"",management_name:"",management_post:"",entrepreneur_name:"Условный Тест"}};
+ assert.throws(()=>ev("lookupMatches({found:[{...ipResult,address:'Частный адрес'}],limited:false,revision:4},ipResult.inn)"));
+ assert.equal(ev("lookupInput(controls).kpp"),"");
+ assert.equal(ev("lookupInput(controls).originalKpp"),"123456789");
+ assert.equal(ev("fillBuyerFromLookup(scope,controls,ipResult,lookupInput(controls))"),true);
+ assert.equal(controls.kpp.value,"");assert.equal(controls.registry_management_name.value,"");assert.equal(controls.address.value,"");
+ // A same-identity handwritten IP address is not erased by a missing provider field.
+ controls.address.value="Ручной адрес ИП";ev("scope.baseProvenance.address={value:controls.address.value,identity:controls.inn.value+'|',source:'manual'}");
+ assert.equal(ev("fillBuyerFromLookup(scope,controls,ipResult,lookupInput(controls))"),true);assert.equal(controls.address.value,"Ручной адрес ИП");
+ // A stale manual address, when provider has none, requires explicit rebind.
+ assert.equal(ev("registryTransition({name:'Имя',address:'Ручной адрес'},{name:{value:'Имя',identity:'A|',source:'auto'},address:{value:'Ручной адрес',identity:'A|',source:'manual'}},'B|',{},BASE_IDENTITY_LABELS)"),null);
+ ev("window.confirm=()=>true");assert.equal(ev("registryTransition({name:'Имя',address:'Ручной адрес'},{name:{value:'Имя',identity:'A|',source:'auto'},address:{value:'Ручной адрес',identity:'A|',source:'manual'}},'B|',{},BASE_IDENTITY_LABELS).address.value"),"Ручной адрес");ev("window.confirm=()=>false");
+ // Restore earlier context for existing failure/retry assertions.
+ controls.inn.value=inactive.inn;controls.kpp.value=inactive.kpp;controls.name.value=inactive.name;
+
+
  const name=controls.name.value,phone=controls.phone.value;
  responses.push(response(503,{error:"lookup_unavailable"}));await ev("run(()=>lookupBuyer(scope,controls))");
  assert.equal(controls.name.value,name);assert.equal(controls.phone.value,phone);

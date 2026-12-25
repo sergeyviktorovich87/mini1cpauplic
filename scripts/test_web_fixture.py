@@ -57,10 +57,17 @@ if lookup_fixture:
     OrganizationProfile.objects.filter(organization=oa).update(demo=False)
     settings.INN_LOOKUP_ENABLED=False
     def synthetic_provider(inn,kpp):
-        assert inn==INN and kpp in ("",KPP1,KPP2)
-        result=safe()
-        if kpp: result["found"]=[r for r in result["found"] if r["kpp"]==kpp]
-        return result
+        if inn==INN:
+            assert kpp in ("",KPP1,KPP2)
+            result=safe(True)
+            if kpp: result["found"]=[r for r in result["found"] if r["kpp"]==kpp]
+            return result
+        blank={"full_name":"","ogrn":"","management_name":"","management_post":"","entrepreneur_name":""}
+        if inn=="9876543210":
+            assert not kpp
+            return {"found":[{"name":"Организация B","inn":inn,"kpp":"123456789","address":"Синтетический адрес","status":"ACTIVE","branch":"MAIN","registry":blank|{"full_name":"Организация B"}}],"limited":False}
+        assert inn=="123456789047" and not kpp
+        return {"found":[{"name":"ИП Тест","inn":inn,"kpp":"","address":"","status":"ACTIVE","branch":"INDIVIDUAL","registry":blank|{"entrepreneur_name":"Условный Тест"}}],"limited":False}
     counterparty_lookup.provider_lookup=synthetic_provider
 
 def secure_app(environ,start_response):

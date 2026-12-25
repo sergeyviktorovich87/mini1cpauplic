@@ -12,9 +12,10 @@ mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 from lookup_common import LookupError
 INN='1234567894'
 KPP='123456789'
+OGRN='123456789012'+str(int('123456789012')%11%10)
 KEY='fixture-test-key-never-real'
 def actual_response():
-    return {'suggestions':[{'value':'ignore','data':{'type':'LEGAL','inn':INN,'kpp':KPP,'name':{'short_with_opf':'ООО Тест'},'state':{'status':'ACTIVE'},'branch_type':'MAIN','address':{'value':'Тестовый адрес'},'phone':'omit','management':{'name':'omit'}}}]}
+    return {'suggestions':[{'value':'ignore','data':{'type':'LEGAL','inn':INN,'kpp':KPP,'name':{'short_with_opf':'ООО Тест','full_with_opf':'Общество Тест'},'state':{'status':'ACTIVE'},'branch_type':'MAIN','address':{'value':'Тестовый адрес'},'phone':'omit','management':{'name':'Условный Руководитель','post':'Директор'},'ogrn':OGRN}}]}
 class ProxyTest(unittest.TestCase):
     @patch.object(mod,'token_file',return_value=KEY)
     @patch.object(mod,'build_opener')
@@ -27,6 +28,15 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(req.get_header('Authorization'),'Token '+KEY)
         self.assertEqual(set(out['found'][0]),{'name','address','inn','kpp','status','branch'})
         self.assertNotIn(KEY,json.dumps(out))
+    @patch.object(mod,'token_file',return_value=KEY)
+    @patch.object(mod,'build_opener')
+    def test_expanded_provider(self,op,key):
+        r=op.return_value.open.return_value.__enter__.return_value;r.status=200;r.headers.get_content_type.return_value='application/json';r.read1.side_effect=[json.dumps(actual_response()).encode(),b'']
+        out=mod.provider(INN,KPP,expanded=True)
+        self.assertEqual(out['found'][0]['registry']['management_name'],'Условный Руководитель')
+        self.assertEqual(out['found'][0]['registry']['management_post'],'Директор')
+        self.assertEqual(out['found'][0]['registry']['ogrn'],OGRN)
+        self.assertNotIn(KEY,json.dumps(out));self.assertNotIn('phone',out['found'][0])
     @patch.object(mod,'token_file',side_effect=OSError())
     @patch.object(mod,'build_opener')
     def test_missing_secret(self,op,key):
@@ -57,5 +67,8 @@ class ProxyTest(unittest.TestCase):
                 srv.app_peer='127.0.0.2'
                 self.assertEqual(request('/lookup',{'inn':INN,'kpp':''})[0],404)
                 self.assertEqual(provider.call_count,1)
+                srv.app_peer='127.0.0.1'
+                self.assertEqual(request('/lookup/v2',{'inn':INN,'kpp':''}),(200,{'found':[],'limited':False}))
+                provider.assert_called_with(INN,'',expanded=True)
         finally:srv.shutdown();srv.server_close();t.join(timeout=3)
 if __name__=='__main__':unittest.main()

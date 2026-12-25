@@ -6,24 +6,10 @@ umask 077
 die(){ echo "MINI_ROLLOUT_BLOCKED: $*" >&2; exit 1; }
 [[ "$(id -u)" == 0 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || die 'disposable GitHub-hosted runner only'
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]] || die 'missing run identity'
-[[ $# == 6 || $# == 7 ]] || die 'previous ZIP, previous version, candidate ZIP, candidate version, pinned Python base, runner marker, optional reviewed bridge pin required'
+[[ $# == 6 ]] || die 'previous ZIP, previous version, candidate ZIP, candidate version, pinned Python base, runner marker required'
 old_zip=$(realpath "$1"); old_version=$2; new_zip=$(realpath "$3"); target=$4; base=$5; marker=$(realpath "$6")
-bridge_pin=${7:-}
-if [[ "$target" == 0.1.1-alpha20 ]];then
- [[ "$old_version" == 0.1.1-alpha19 && "$bridge_pin" =~ ^[a-f0-9]{64}$ ]] || die 'exact reviewed bridge predecessor required'
-else
- [[ -z "$bridge_pin" ]] || die 'bridge pin only for alpha20'
-fi
-install_candidate(){
- if [[ "$target" == 0.1.1-alpha20 ]];then
-   bash "$work/new/mini1c/deploy/update-pilot.sh" --expected-predecessor-runtime-manifest "$bridge_pin"
- else
-   bash "$work/new/mini1c/deploy/update-pilot.sh"
- fi
-}
-
 version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-alpha([1-9][0-9]*)?$'
-[[ "$old_version" =~ $version_re && "$target" =~ $version_re && "$old_version" != "$target" ]] || die 'invalid versions'
+[[ "$old_version" == 0.1.1-alpha20 && "$target" == 0.1.1-alpha21 ]] || die 'invalid versions'
 [[ "$base" =~ ^python@sha256:[a-f0-9]{64}$ ]] || die 'set exact reviewed Python image digest'
 [[ "$(cat "$marker")" == "MINI1C_DISPOSABLE:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}" && ! -L "$6" ]] || die 'disposable sentinel mismatch'
 [[ "$marker" == /home/runner/work/_temp/* ]] || die 'unexpected runner scratch path'
@@ -94,11 +80,13 @@ for pair in "$old_zip:$old_version:old" "$new_zip:$target:new"; do
  find "$work/$which/mini1c" -type d -exec chmod 755 {} +
  find "$work/$which/mini1c" -type f -exec chmod 644 {} +
 done
+approval_hash=$(sha256sum "$work/new/mini1c/MANIFEST.sha256"|awk '{print $1}')
+run_candidate(){ bash "$work/new/mini1c/deploy/update-pilot.sh" --approve-migration-0022 "$approval_hash"; }
 # Hosted runner images may intentionally make /opt writable by their runner.
 # Production updater refuses an app path below any non-root-owned or
 # group/world-writable ancestor. Model a real secured installation here without
 # weakening that guard. No recursive chmod/chown; cleanup restores /opt.
-if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ]];then
+if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha21 ]];then
  [[ -d /opt && ! -L /opt ]] || die 'unexpected fixture ancestor'
  opt_owner=$(stat -c '%u:%g' /opt);opt_mode=$(stat -c '%a' /opt)
  stat -c 'MINI_HOSTED_OPT_ORIGINAL owner=%u:%g mode=%a' /opt
@@ -109,7 +97,7 @@ mkdir -m 755 /opt/mini1c
 created=1
 printf '%s:%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >/opt/mini1c/.rollout-fixture
 cp -a "$work/old/mini1c"/. /opt/mini1c/
-if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ]];then
+if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha21 ]];then
  # cp -a can preserve the copied directory's metadata. Make the fixture's
  # root explicit; state/ below it remains UID/GID 10001, mode 0700.
  chown 0:0 /opt/mini1c; chmod 755 /opt/mini1c
@@ -158,16 +146,12 @@ unset secret
 printf 'MINI_IMAGE=mini1c:%s\nMINI_BASE_IMAGE=%s\nMINI_APP_IP=%s\n' "$old_version" "$base" "$app" >.env
 docker compose config -q
 old_manifest=$(sha256sum MANIFEST.sha256 | awk '{print $1}')
-if [[ "$target" == 0.1.1-alpha20 ]];then [[ "$old_manifest" == "$bridge_pin" ]] || die 'reviewed bridge pin differs from predecessor bytes';fi
-if [[ "$target" == 0.1.1-alpha18 ]];then
- # Exact root-owned installed runtime manifest; on production this is written by the preceding installer.
- install -d -m 0700 /opt/mini1c/releases "/opt/mini1c/releases/$old_version"
- install -m 0644 MANIFEST.sha256 "/opt/mini1c/releases/$old_version/MANIFEST.sha256"
-fi
-if [[ "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ]];then
- install -d -m 0700 /opt/mini1c/releases "/opt/mini1c/releases/$old_version"
- cp -a "$work/old/mini1c/." "/opt/mini1c/releases/$old_version/"
-fi
+# Exact installed predecessor bytes and literal candidate predecessor pin.
+pin=$(sed -n 's/^predecessor_manifest=//p' "$work/new/mini1c/deploy/update-pilot.sh")
+[[ "$pin" =~ ^[a-f0-9]{64}$ && "$old_manifest" == "$pin" ]] || die 'exact predecessor runtime pin mismatch'
+install -d -m 0700 /opt/mini1c/releases "/opt/mini1c/releases/$old_version"
+cp -a "$work/old/mini1c/." "/opt/mini1c/releases/$old_version/"
+(cd "/opt/mini1c/releases/$old_version";sha256sum --strict -c MANIFEST.sha256 >/dev/null)
 docker build --build-arg "MINI_BASE_IMAGE=$base" --label "org.mini1c.release-manifest=$old_manifest" --label "org.mini1c.base-image=$base" -t "mini1c:$old_version" .
 old_id=$(docker image inspect -f '{{.Id}}' "mini1c:$old_version")
 docker compose run --rm --no-deps app python manage.py migrate --noinput
@@ -200,22 +184,13 @@ health(){
 }
 for _ in $(seq 1 30);do health "$old_version" "$old_id" && break;sleep 2;done
 health "$old_version" "$old_id" || die 'old baseline HTTPS not healthy'
-if [[ "$target" == 0.1.1-alpha20 ]];then
- if bash "$work/new/mini1c/deploy/update-pilot.sh" >"$work/no-pin.log" 2>&1;then die 'missing bridge pin accepted';fi
- grep -Fxq MINI_BRIDGE_PREDECESSOR_PIN_REQUIRED "$work/no-pin.log" || die 'missing pin denial absent'
- if bash "$work/new/mini1c/deploy/update-pilot.sh" --expected-predecessor-runtime-manifest "$(printf '%064d' 0)" >"$work/wrong-pin.log" 2>&1;then die 'wrong bridge pin accepted';fi
- grep -Fxq MINI_ALPHA19_IMAGE_IDENTITY_NOT_CONFIRMED "$work/wrong-pin.log" || die 'wrong pin denial absent'
- health "$old_version" "$old_id" || die 'wrong pin affected current service'
- echo MINI_REVIEWED_BRIDGE_PIN_DENIAL_OK
-fi
-
 # Create a buyer, invoice, and partial payment through the real HTTPS API,
 # then compare financial rows across rollback and re-upgrade.
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" seed "$host" "$work"
-if [[ "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ]];then
+if [[ "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha21 ]];then
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" seed-paper "$host" "$work"
 fi
-if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ) && "${MINI_TEST_ACTIVE_WORKSPACES:-0}" == 1 ]];then
+if [[ "$target" == 0.1.1-alpha21 && "${MINI_TEST_ACTIVE_WORKSPACES:-0}" == 1 ]];then
  # Only this disposable fixture creates synthetic accounts and a mapping.
  docker compose exec -T app python manage.py shell -c 'from django.contrib.auth import get_user_model;from ledger.models import Membership,Organization;u=get_user_model().objects.create_user(username="synthetic-c",password="test-demo-password-C3");Membership.objects.create(organization=Organization.objects.get(name="B"),user=u,role="editor")'
  map="$work/workspace-map.json"
@@ -234,7 +209,11 @@ if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ) && "${MINI_TE
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" create-real "$host" "$work"
 fi
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" snapshot "$host" "$work"
-if [[ "$target" == 0.1.1-alpha14 || "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ]];then
+if bash "$work/new/mini1c/deploy/update-pilot.sh" >"$work/unapproved.log" 2>&1;then die 'unapproved migration succeeded';fi
+grep -Fxq MINI_MIGRATION_0022_EXPLICIT_APPROVAL_REQUIRED "$work/unapproved.log" || die 'approval gate absent'
+health "$old_version" "$old_id" || die 'unapproved bridge stopped predecessor'
+echo MINI_UNAPPROVED_SCHEMA_BRIDGE_DENIED_OK
+if [[ "$target" == 0.1.1-alpha14 || "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha21 ]];then
  # A real unrelated stand container with a direct bind mount of state.
  extra_id=$(docker run -d --name mini1c-rollout-extra-writer --network none --read-only -v "$PWD/state:/data" "$old_id" sleep 600)
  extra=1
@@ -243,16 +222,17 @@ if [[ "$target" == 0.1.1-alpha14 || "$target" == 0.1.1-alpha15 || "$target" == 0
  else
   echo MINI_DOCKER_BIND_SOURCE_FILTER_MISSED
  fi
- if install_candidate >"$work/extra.log" 2>&1;then cat "$work/extra.log";die 'extra writer allowed migration';fi
+ if run_candidate >"$work/extra.log" 2>&1;then cat "$work/extra.log";die 'extra writer allowed migration';fi
  cat "$work/extra.log"
  grep -Fq MINI_OTHER_STATE_WRITER_PRESENT "$work/extra.log" || die 'explicit bind source guard absent'
  [[ "$(docker inspect -f '{{.State.Running}}' "$extra_id")" == true ]] || die 'unrelated writer was stopped'
- [[ -z "$(docker compose ps -q app)" && "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$old_version" ]] || die 'unsafe auto restart with extra writer'
+ [[ -n "$(docker compose ps -q app)" && "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$old_version" ]] || die 'healthy old app stopped on preexisting writer'
  # Fresh schema must be unaffected; then remove ONLY disposable extra writer.
  python3 - "$target" <<'PY2'
 import sqlite3,sys
 c=sqlite3.connect("file:state/mini.sqlite3?mode=ro",uri=True)
-assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0021_realization_paper'").fetchone()==((1 if sys.argv[1] in ('0.1.1-alpha15','0.1.1-alpha16','0.1.1-alpha17','0.1.1-alpha18','0.1.1-alpha19','0.1.1-alpha20') else 0),)
+assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0022_party_registry_details'").fetchone()==(0,)
+assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0021_realization_paper'").fetchone()==((1 if sys.argv[1] in ('0.1.1-alpha15','0.1.1-alpha16','0.1.1-alpha17','0.1.1-alpha18','0.1.1-alpha19','0.1.1-alpha21') else 0),)
 PY2
  docker rm -f "$extra_id" >/dev/null;extra=0
  docker compose up -d --no-build app
@@ -261,7 +241,7 @@ PY2
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
  echo MINI_REAL_EXTRA_WRITER_BLOCKED_WITHOUT_MUTATION_OK
 fi
-if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ) && -f "$work/active-workspaces" ]];then
+if [[ "$target" == 0.1.1-alpha21 && -f "$work/active-workspaces" && "${MINI_TEST_ATTESTED_TRANSACTION:-0}" == 0 ]];then
  # Fault-inject only in this disposable CI runner: reject the first durable
  # backup command (not the online trial), then allow the exact cleanup retry.
  mkdir "$work/backup-fault-bin"
@@ -277,7 +257,7 @@ fi
 exec "$MINI_TEST_REAL_DOCKER" "$@"
 SH
  chmod 755 "$work/backup-fault-bin/docker"
- if PATH="$work/backup-fault-bin:$PATH" MINI_TEST_FAULT_MARKER="$work/backup-fault-hit" MINI_TEST_REAL_DOCKER="$real_docker" install_candidate >"$work/backup-fault.log" 2>&1;then die 'forced backup failure unexpectedly succeeded';fi
+ if PATH="$work/backup-fault-bin:$PATH" MINI_TEST_FAULT_MARKER="$work/backup-fault-hit" MINI_TEST_REAL_DOCKER="$real_docker" run_candidate >"$work/backup-fault.log" 2>&1;then die 'forced backup failure unexpectedly succeeded';fi
  cat "$work/backup-fault.log"
  grep -Fxq MINI_SYNTHETIC_DURABLE_BACKUP_FAIL "$work/backup-fault.log" || die 'backup fault not hit'
  grep -Fxq "MINI_ROLLBACK_${old_version}_OK" "$work/backup-fault.log" || die 'unchanged stopped workspace did not safely recover'
@@ -292,7 +272,7 @@ services:
     command: ["sh", "-c", "if [ '\${MINI_IMAGE}' = 'mini1c:$target' ]; then python manage.py shell -c \"from django.contrib.auth import get_user_model; get_user_model().objects.filter(username='synthetic-c').update(is_active=False)\"; exit 19; else exec gunicorn --config python:config.gunicorn config.wsgi:application; fi"]
 EOF
  docker compose config -q
- if install_candidate >"$work/graph-fault.log" 2>&1;then die 'workspace graph fault unexpectedly succeeded';fi
+ if run_candidate >"$work/graph-fault.log" 2>&1;then die 'workspace graph fault unexpectedly succeeded';fi
  cat "$work/graph-fault.log"
  grep -Fq MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED "$work/graph-fault.log" || die 'changed graph did not block rollback'
  [[ -z "$(docker compose ps -q app)" ]] || die 'changed graph unexpectedly served'
@@ -317,40 +297,56 @@ EOF
 grep -Fq '${MINI_IMAGE}' compose.override.yaml || die 'override interpolation string malformed'
 # Compose renders using .env now, so verify failure condition is target-specific.
 docker compose config -q
-if install_candidate >"$work/forced.log" 2>&1; then
- cat "$work/forced.log"; die 'forced start failure unexpectedly succeeded'
-fi
-cat "$work/forced.log"
-grep -Fxq "MINI_ROLLBACK_${old_version}_OK" "$work/forced.log" || die 'rollback not confirmed by exact installer'
-health "$old_version" "$old_id" || die 'exact old image/version not restored'
-[[ "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$old_version" ]] || die 'rollback .env not restored'
-python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
-rm -f compose.override.yaml
-if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 ]];then
- # The real updater sanitizes environment before invoking installer. Trust ONLY
- # the fixture CA on this verified disposable runner, remove in trap.
+if [[ "${MINI_TEST_ATTESTED_TRANSACTION:-0}" == 1 ]];then
+ [[ "${MINI_TEST_TARGET_SHA:-}" =~ ^[a-f0-9]{40}$ ]] || die 'exact target commit required for mock-attestation transaction fixture'
+ [[ "${MINI_TEST_ACTIVE_WORKSPACES:-0}" == 0 ]] || die 'separate transaction fixture must start before shared graph-fault mutation'
+ # The real updater's sanitized subprocess must see the fixture HTTPS CA.
  candidate_ca="/usr/local/share/ca-certificates/mini1c-disposable-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.crt"
  [[ ! -e "$candidate_ca" && ! -L "$candidate_ca" ]] || die 'fixture CA path exists'
  install -m 0644 "$work/tls/cert.pem" "$candidate_ca"
  fixture_ca="$candidate_ca"
  update-ca-certificates >/dev/null
- python3 "$work/new/mini1c/scripts/test_signed_rollout.py" "$new_zip" "$old_version" "$target" "$work" >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'signed updater failed'; }
- grep -Fxq MINI_REAL_SIGNED_UPDATER_OK "$work/success.log" || die 'signed rollout marker absent'
+ python3 "$work/new/mini1c/scripts/test_attested_migration_rollout.py" "$new_zip" "$MINI_TEST_TARGET_SHA" "$work" >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'real migration transaction with synthetic attestation failed'; }
+ grep -Fxq MINI_REAL_DOCKER_MIGRATION_TRANSACTION_MOCK_ATTESTATION_OK "$work/success.log" || die 'transaction fixture marker absent'
 else
- install_candidate >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'successful retry failed'; }
+if run_candidate >"$work/forced.log" 2>&1; then
+ cat "$work/forced.log"; die 'forced start failure unexpectedly succeeded'
+fi
+cat "$work/forced.log"
+grep -Fxq "MINI_ROLLBACK_${old_version}_OK" "$work/forced.log" || die 'rollback not confirmed by exact installer'
+health "$old_version" "$old_id" || die 'exact old image/version not restored'
+python3 - <<'PY2'
+import sqlite3
+c=sqlite3.connect("file:state/mini.sqlite3?mode=ro",uri=True)
+assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0022_party_registry_details'").fetchone()==(1,)
+assert c.execute("SELECT COUNT(*) FROM ledger_partyregistrydetails").fetchone()==(0,)
+PY2
+echo MINI_ADDITIVE_SCHEMA_RETAINED_ON_ROLLBACK_OK
+[[ "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$old_version" ]] || die 'rollback .env not restored'
+python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
+rm -f compose.override.yaml
+run_candidate >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'successful reviewed migration retry failed'; }
+echo MINI_REAL_EXPLICIT_SCHEMA_BRIDGE_RETRY_OK
 fi
 cat "$work/success.log"
 grep -Fxq "MINI_UPDATE_${target}_OK" "$work/success.log" || die 'new install marker absent'
-if [[ "$target" == 0.1.1-alpha20 ]];then echo MINI_REAL_REVIEWED_BRIDGE_OK;fi
 new_id=$(docker image inspect -f '{{.Id}}' "mini1c:$target")
 health "$target" "$new_id" || die 'new exact image/version unhealthy'
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
 # Verify a second attempt is a no-op on exactly the same image/manifest.
-install_candidate >"$work/noop.log" 2>&1 || { cat "$work/noop.log"; die 'same-version retry failed'; }
+run_candidate >"$work/noop.log" 2>&1 || { cat "$work/noop.log"; die 'same-version retry failed'; }
 grep -Fq "MINI_ALREADY_INSTALLED_$target" "$work/noop.log" || die 'same version retry not confirmed'
 health "$target" "$new_id" || die 'same-version retry changed running image'
 [[ -n "$(find backups -type f -name before.sqlite3 -print -quit)" ]] || die 'no durable database backup'
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" backups "$host" "$work"
+# Old image is not restarted against live new writes. Use only a disposable copy
+# containing one new registry row to prove legacy buyer/snapshot read compatibility.
+docker compose exec -T app python manage.py shell -c 'from ledger.models import Party,PartyRegistryDetails; p=Party.objects.filter(organization__name="A").first(); assert p; PartyRegistryDetails.objects.create(party=p,inn="1234567894",kpp="",data={"full_name":"Условное","ogrn":"","management_name":"Руководитель","management_post":"Директор","entrepreneur_name":""})'
+copy=$(mktemp -d "$work/registry-copy.XXXXXXXX")
+chmod 700 "$copy";chown 10001:10001 "$copy"
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -u 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v "$PWD/state:/data" -v "$copy:/backup" "$old_id" python /app/scripts/backup.py /data/mini.sqlite3 /backup/before.sqlite3
+docker run --rm --network none --read-only -u 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -e MINI_DB=/backup/before.sqlite3 -e MINI_HOST=localhost -e MINI_SECRET_KEY=synthetic-copy-only-secret-0123456789-abcdefghijk-lmnop -v "$copy:/backup" "$old_id" python manage.py shell -c 'from ledger.models import PartyDetails,InvoiceSnapshot;from ledger.records import BUYER_KEYS,buyer;assert all(set(x.data)==BUYER_KEYS for x in PartyDetails.objects.all());assert all(set(x.buyer)==BUYER_KEYS for x in InvoiceSnapshot.objects.all());assert all(buyer(x.data,True) for x in PartyDetails.objects.all());print("MINI_OLD_RECORD_READER_COMPATIBLE")'
+echo MINI_REAL_REGISTRY_COPY_OLD_APP_COMPATIBLE_OK
 # Documents migration safety: on a disposable stand only, start the exact
 # predecessor against the now empty additive schema (no restore or reversal).
 if [[ "$target" == 0.1.1-alpha14 ]];then
@@ -389,11 +385,11 @@ command=f"if [ '${{MINI_IMAGE}}' = 'mini1c:{target}' ]; then python manage.py sh
 open("compose.override.yaml","w").write(json.dumps({"services":{"app":{"volumes":[script+":/synthetic-write-draft.py:ro"],"command":["sh","-c",command]}}}))
 PY2
  docker compose config -q
- if install_candidate >"$work/protected.log" 2>&1;then cat "$work/protected.log";die 'protected failed start unexpectedly passed';fi
+ if run_candidate >"$work/protected.log" 2>&1;then cat "$work/protected.log";die 'protected failed start unexpectedly passed';fi
  cat "$work/protected.log"
  grep -Fq MINI_ROLLBACK_DENIED_PAPER_STATE "$work/protected.log" || die 'protected rollback denial absent'
  ! grep -Fxq "MINI_ROLLBACK_${old_version}_OK" "$work/protected.log" || die 'old rollback marker for new persisted data'
- [[ -z "$(docker compose ps -q app)" && "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$target" ]] || die 'maintenance stop or target env not preserved'
+ [[ -n "$(docker compose ps -q app)" && "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$target" ]] || die 'maintenance stop or target env not preserved'
  # Confirm committed row remains, then recover by exact reviewed new image only
  # (no DB restore/migration, no old image fallback).
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" protected-db "$host" "$work"
@@ -401,7 +397,7 @@ PY2
  docker compose up -d --no-build app
  for _ in $(seq 1 30);do health "$target" "$new_id" && break;sleep 2;done
  health "$target" "$new_id" || die 'exact candidate recovery failed'
- install_candidate >"$work/noop-protected.log" 2>&1 || { cat "$work/noop-protected.log";die 'same exact image with protected data failed'; }
+ run_candidate >"$work/noop-protected.log" 2>&1 || { cat "$work/noop-protected.log";die 'same exact image with protected data failed'; }
  grep -Fq "MINI_ALREADY_INSTALLED_$target" "$work/noop-protected.log" || die 'same-version protected no-op missing'
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" protected "$host" "$work"
  # A deliberately unsafe manual old start on this disposable DB must be
@@ -411,7 +407,7 @@ PY2
  docker compose up -d --no-build app
  for _ in $(seq 1 30);do health "$old_version" "$old_id" && break;sleep 2;done
  health "$old_version" "$old_id" || die 'synthetic unsafe old-image health absent'
- if install_candidate >"$work/manual-protected.log" 2>&1;then cat "$work/manual-protected.log";die 'manual protected retry unexpectedly allowed';fi
+ if run_candidate >"$work/manual-protected.log" 2>&1;then cat "$work/manual-protected.log";die 'manual protected retry unexpectedly allowed';fi
  cat "$work/manual-protected.log"
  grep -Fq MINI_UNSAFE_ALPHA13_PAPER_STATE "$work/manual-protected.log" || die 'unsafe manual old-image stop marker absent'
  [[ -z "$(docker compose ps -q app)" ]] || die 'unsafe old image still serving'
@@ -447,7 +443,7 @@ if [[ "$target" == 0.1.1-alpha6 || "$target" == 0.1.1-alpha7 || "$target" == 0.1
  docker compose up -d --no-build app
  for _ in $(seq 1 30);do health "$old_version" "$old_id" && break;sleep 2;done
  health "$old_version" "$old_id" || die 'synthetic unsafe old-image health absent'
- if install_candidate >"$work/guard.log" 2>&1;then cat "$work/guard.log";die 'mapped old binary unexpectedly allowed';fi
+ if run_candidate >"$work/guard.log" 2>&1;then cat "$work/guard.log";die 'mapped old binary unexpectedly allowed';fi
  cat "$work/guard.log"
  grep -Fxq MINI_UNSAFE_OLD_IMAGE_STOPPING "$work/guard.log" || die 'unsafe old image stop not confirmed'
  [[ -z "$(docker compose ps -q app)" ]] || die 'unsafe old image still running'
@@ -464,14 +460,14 @@ if [[ "$target" == 0.1.1-alpha6 || "$target" == 0.1.1-alpha7 || "$target" == 0.1
  docker compose up -d --no-build app
  for _ in $(seq 1 30);do health "$old_version" "$old_id" && break;sleep 2;done
  health "$old_version" "$old_id" || die 'mapped workspace-aware previous app unhealthy'
- if install_candidate >"$work/guard.log" 2>&1;then cat "$work/guard.log";die 'mapped pilot upgrade unexpectedly allowed';fi
+ if run_candidate >"$work/guard.log" 2>&1;then cat "$work/guard.log";die 'mapped pilot upgrade unexpectedly allowed';fi
  grep -Fxq MINI_ACTIVE_WORKSPACE_UPGRADE_NOT_REVIEWED "$work/guard.log" || die 'mapped upgrade denial absent'
  health "$old_version" "$old_id" || die 'safe workspace-aware predecessor stopped'
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
  echo MINI_REAL_MAPPED_UPGRADE_DENIED_WITHOUT_DOWNTIME
  fi
 fi
-if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 ) && ! -f "$work/active-workspaces" ]];then
+if [[ "$target" == 0.1.1-alpha21 && ! -f "$work/active-workspaces" ]];then
  # Separate legacy-mode invocation validates exact activation helper only AFTER
  # compatible alpha19 has successfully installed and rolled back on this CI fixture.
  docker compose exec -T app python manage.py shell -c 'from django.contrib.auth import get_user_model;from ledger.models import Membership,Organization;u=get_user_model().objects.create_user(username="synthetic-c",password="test-demo-password-C3");Membership.objects.create(organization=Organization.objects.get(name="B"),user=u,role="editor")'
@@ -502,6 +498,10 @@ assert all(row in new["owners"] for row in old["owners"])
 print("MINI_EXACT_LEGACY_DOCUMENTS_PRESERVED_ON_ACTIVATION")
 PY2
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
- if [[ "$target" == 0.1.1-alpha20 ]];then echo MINI_REVIEWED_ACTIVATION_OK;else echo MINI_ALPHA19_REVIEWED_ACTIVATION_OK;fi
+ echo MINI_REVIEWED_WORKSPACE_ACTIVATION_OK
+fi
+# Separate exact entrypoint sidecar recreate test with mocked provider images.
+if [[ "${MINI_TEST_REGISTRY_SIDECAR:-0}" == 1 ]];then
+ bash "$work/new/mini1c/scripts/test_registry_sidecar_docker.sh" "$work/old/mini1c" "$work/new/mini1c" "$base" "$marker"
 fi
 echo MINI_REAL_DOCKER_ROLLOUT_ROLLBACK_OK

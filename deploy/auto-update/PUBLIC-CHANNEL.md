@@ -18,7 +18,7 @@ The previous private origin is deliberately absent from the clean export.
 Its old updater remains in the previous private release and root-private host
 backup only; the public build refuses any implicit private channel.
 GitHub Actions identity and owner-controlled protected main/release-approved
-refs are the trust boundary, just as LiftControl. Enable 2FA and protect main
+refs are the trust boundary, rather than mutable tags. Enable 2FA and protect main
 against force push/delete and unreviewed workflows; do not grant external
 collaborators uncontrolled write access. Public visibility alone does not
 make builds trusted or confer any approval to publish code/history.

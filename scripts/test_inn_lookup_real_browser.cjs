@@ -24,8 +24,42 @@ if(process.env.MINI_BROWSER_PATH)options.executablePath=process.env.MINI_BROWSER
  assert.equal(await p.getByLabel('Название',{exact:true}).inputValue(),'ООО ТЕСТ');
  assert.equal(await p.getByLabel('КПП',{exact:true}).inputValue(),'123456780');
  assert.equal(await p.getByLabel('Телефон',{exact:true}).inputValue(),'+0000000000');
- assert.deepEqual(queries,[{inn:'1234567894'}]);assert.ok(ops.every(x=>x==='/api/v1/login'||x==='/__mini_test__/enable-lookup'||x.endsWith('/counterparty-lookup')));
+ assert.equal(await p.getByLabel('Руководитель',{exact:true}).inputValue(),'Синтетический Руководитель');
+ assert.equal(await p.getByLabel('Должность руководителя',{exact:true}).inputValue(),'Директор');
+ assert.match(await p.getByLabel('Полное наименование',{exact:true}).inputValue(),/Общество/);
+ // Two consecutive legal selections in the same unsaved form. B is missing director and OGRN.
+ await p.getByLabel('ИНН',{exact:true}).fill('9876543210');await p.getByLabel('КПП',{exact:true}).fill('');
+ await b('Найти по ИНН').click();await found.waitFor();await found.getByRole('button',{name:/Заполнить Организация B/}).click();await found.waitFor({state:'detached'});
+ assert.equal(await p.getByLabel('Руководитель',{exact:true}).inputValue(),'');
+ assert.equal(await p.getByLabel('ОГРН / ОГРНИП',{exact:true}).inputValue(),'');
+ assert.equal(await p.getByLabel('Полное наименование',{exact:true}).inputValue(),'Организация B');
+ // Then search IP without manually clearing B's KPP. Only explicit result selection clears it.
+ await p.getByLabel('ИНН',{exact:true}).fill('123456789047');
+ assert.equal(await p.getByLabel('КПП',{exact:true}).inputValue(),'123456789');
+ await b('Найти по ИНН').click();await found.waitFor();await found.getByRole('button',{name:'Заполнить ИП Тест',exact:true}).click();await found.waitFor({state:'detached'});
+ assert.equal(await p.getByLabel('КПП',{exact:true}).inputValue(),'');
+ assert.equal(await p.getByLabel('ФИО предпринимателя',{exact:true}).inputValue(),'Условный Тест');
+ assert.equal(await p.getByLabel('Адрес',{exact:true}).inputValue(),'');
+ // Save the IP and read the private card back through the same actual API.
+ assert.ok(ops.every(x=>x==='/api/v1/login'||x==='/__mini_test__/enable-lookup'||x.endsWith('/counterparty-lookup')));
+ await b('Сохранить').click();await h('Контрагенты');await b('ИП Тест').click();await b('Изменить').click();await h('Контрагент');
+ assert.equal(await p.getByLabel('Адрес',{exact:true}).inputValue(),'');
+ assert.equal(await p.getByLabel('КПП',{exact:true}).inputValue(),'');
+ assert.equal(await p.getByLabel('ФИО предпринимателя',{exact:true}).inputValue(),'Условный Тест');
+ await b('Назад').click();await h('Контрагенты');await b('Добавить контрагента').click();await h('Новый контрагент');
+ // Fresh A to verify actual save/reopen still keeps correct metadata.
+ await p.getByLabel('Телефон',{exact:true}).fill('+0000000000');
+ await p.getByLabel('ИНН',{exact:true}).fill('1234567894');
+ await b('Найти по ИНН').click();await found.waitFor();await found.getByRole('button',{name:/КПП 123456780$/}).click();await found.waitFor({state:'detached'});
+ assert.equal(await p.getByLabel('ФИО предпринимателя',{exact:true}).inputValue(),'');
+ assert.equal(await p.getByLabel('Руководитель',{exact:true}).inputValue(),'Синтетический Руководитель');
+ assert.deepEqual(queries,[{inn:'1234567894'},{inn:'9876543210'},{inn:'123456789047'},{inn:'1234567894'}]);assert.ok(ops.every(x=>x==='/api/v1/login'||x==='/__mini_test__/enable-lookup'||(x.endsWith('/counterparty-lookup')||x.endsWith('/buyers'))));
  for(const width of [320,390,720]){await p.setViewportSize({width,height:780});const m=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(m.scroll<=m.w+1,JSON.stringify(m))}
  assert.deepEqual(errors,[]);
- console.log('INN_REAL_API_BROWSER_OK disabled→enabled without losing inputs, actual auth/CSRF/GET/POST, explicit branch fill and no writes');
+ await b('Сохранить').click();await h('Контрагенты');await b('ООО ТЕСТ').click();await b('Изменить').click();await h('Контрагент');
+ assert.equal(await p.getByLabel('Руководитель',{exact:true}).inputValue(),'Синтетический Руководитель');
+ assert.equal(await p.getByLabel('Должность руководителя',{exact:true}).inputValue(),'Директор');
+ assert.equal(await p.getByLabel('Телефон',{exact:true}).inputValue(),'+0000000000');
+ assert.equal(ops.filter(x=>x.endsWith('/buyers')).length,2);assert.equal(queries.length,4);
+ console.log('INN_REAL_API_BROWSER_OK disabled→enabled, actual auth/CSRF/GET/POST, explicit registry branch fill, order save and reread');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

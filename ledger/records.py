@@ -2,9 +2,10 @@
 import re
 from django.db import transaction, OperationalError
 from django.views.decorators.http import require_http_methods, require_GET
-from .models import InvoiceDraft,OrganizationProfile,PartyDetails,Party,CatalogItem,Invoice,Movement,InvoiceSnapshot
+from .models import InvoiceDraft,OrganizationProfile,PartyDetails,PartyRegistryDetails,Party,CatalogItem,Invoice,Movement,InvoiceSnapshot
 from .finance import Reject, integer, string, uuid, VAT, MAX, member, mutation
 from .views import reply
+from .lookup_common import registry_safe,LookupError,inn_valid
 
 SELLER_KEYS={"name","inn","kpp","address","bank","bic","acc","corr","vat","days","sign"}
 BUYER_KEYS={"name","inn","kpp","address","phone","email","contract"}
@@ -51,9 +52,23 @@ def profile_action(org,data):
     profile,_=OrganizationProfile.objects.update_or_create(organization=org,defaults={"data":r,"demo":data["demo"]})
     org.name=r["name"];org.save(update_fields=["name"])
     return {"profile":profile.data,"demo":profile.demo}
+def visible_registry(row,details):
+    if row and details and (row.inn,row.kpp)==(details.get("inn"),details.get("kpp")):
+        try:return registry_safe(row.data,row.inn) if inn_valid(row.inn) else {}
+        except LookupError:return {}
+    return {}
+
+def registry_for(p,details):
+    return visible_registry(getattr(p,"registry_details",None),details)
+
 def save_buyer(org,data):
     existing_profile=OrganizationProfile.objects.filter(organization=org).first()
     r=buyer(data["details"],bool(existing_profile and existing_profile.demo))
+    registry=None
+    if "registry" in data:
+        if not inn_valid(r["inn"]):raise Reject("registry_inn_required")
+        try:registry=registry_safe(data["registry"],r["inn"])
+        except LookupError:raise Reject("invalid_registry_details")
     p=None
     if data["party"] is not None:
         p=Party.objects.filter(organization=org,id=uuid(data["party"])).first()
@@ -66,7 +81,13 @@ def save_buyer(org,data):
         p.name=r["name"];p.save(update_fields=["name"])
     else:p=Party.objects.create(organization=org,name=r["name"])
     PartyDetails.objects.update_or_create(party=p,defaults={"data":r})
-    return {"id":str(p.id),"name":p.name,"details":r,"archived":p.archived}
+    if registry is not None:
+        PartyRegistryDetails.objects.update_or_create(party=p,defaults={"inn":r["inn"],"kpp":r["kpp"],"data":registry})
+    else:
+        PartyRegistryDetails.objects.filter(party=p).exclude(inn=r["inn"],kpp=r["kpp"]).delete()
+    # No extra keys in legacy PartyDetails or existing immutable snapshots.
+    stored=PartyRegistryDetails.objects.filter(party=p,inn=r["inn"],kpp=r["kpp"]).first()
+    return {"id":str(p.id),"name":p.name,"details":r,"registry":visible_registry(stored,r),"archived":p.archived}
 def save_item(org,data):
     item=None
     if data["item"] is not None:
@@ -120,9 +141,9 @@ def profile(request,org_id):
     return snapshot_response(request,org_id,read)
 @require_http_methods(["GET","POST"])
 def buyers(request,org_id):
-    if request.method=="POST":return mutation(request,org_id,"buyer",["party","details"],save_buyer)
+    if request.method=="POST":return mutation(request,org_id,"buyer",["party","details"],save_buyer,optional=("registry",))
     def read(org):
-        qs=Party.objects.filter(organization=org).order_by("name","id").select_related("partydetails")
+        qs=Party.objects.filter(organization=org).order_by("name","id").select_related("partydetails","registry_details")
         query=string(request.GET.get("q",""),150,True)
         if query:
             from .dashboard import folded_field
@@ -130,7 +151,7 @@ def buyers(request,org_id):
         selected=request.GET.get("selected")
         if selected:qs=qs.filter(id=uuid(selected))
         page=page_param(request)
-        return {"count":qs.count(),"page":page,"print_assets":active_print_assets(org),"rows":[{"id":str(p.id),"name":p.name,"details":p.partydetails.data if hasattr(p,"partydetails") else None,"archived":p.archived} for p in qs[(page-1)*100:page*100]]}
+        return {"count":qs.count(),"page":page,"print_assets":active_print_assets(org),"rows":[{"id":str(p.id),"name":p.name,"details":p.partydetails.data if hasattr(p,"partydetails") else None,"registry":registry_for(p,p.partydetails.data if hasattr(p,"partydetails") else None),"archived":p.archived} for p in qs[(page-1)*100:page*100]]}
     return snapshot_response(request,org_id,read)
 def page_param(request):
     try:return integer(int(request.GET.get("page","1")),1,100000)
