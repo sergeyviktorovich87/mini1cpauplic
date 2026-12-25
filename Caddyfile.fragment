@@ -1,0 +1,9 @@
+MINI_HOST_REPLACE {
+    request_body {
+        max_size 131072
+    }
+    reverse_proxy mini1c-app:8000 {
+        header_up X-Mini-Client-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

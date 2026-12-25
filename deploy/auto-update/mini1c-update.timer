@@ -1,0 +1,11 @@
+[Unit]
+Description=Mini1C nightly verified update check at 03:00 Yakutsk
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Yakutsk
+Persistent=true
+AccuracySec=1min
+Unit=mini1c-update.service
+
+[Install]
+WantedBy=timers.target

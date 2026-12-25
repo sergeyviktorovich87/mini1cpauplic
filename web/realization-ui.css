@@ -1,0 +1,36 @@
+.real-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:480px;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:12px 0 20px}
+.real-tabs button{min-height:44px;background:var(--solid);color:var(--ink);border:0;border-right:1px solid var(--line);font-size:.92rem;padding:8px;cursor:pointer}
+.real-tabs button:last-child{border-right:0}
+.real-tabs button.on{background:var(--accent);color:white;font-weight:700}
+.real-list{display:grid;gap:12px}
+.real-row{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(105px,.48fr) minmax(95px,.55fr) 18px;gap:12px;align-items:center;text-align:left;background:var(--solid);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:16px;min-width:0;width:100%;cursor:pointer}
+.real-row-name,.real-row-meta{display:grid;min-width:0;gap:4px;overflow-wrap:anywhere}
+.real-row-name span,.real-row-meta span{font-size:.8rem;color:var(--muted)}
+.real-row-meta .mini-chip{justify-self:start;color:var(--ink)}
+.real-row-amount{justify-self:end;text-align:right;overflow-wrap:anywhere;white-space:normal}
+.real-choices{display:grid;gap:12px}
+.real-choice{display:grid;grid-template-columns:36px minmax(0,1fr) 20px;align-items:center;text-align:left;gap:12px;background:var(--solid);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--ink)}
+.real-choice p{margin:4px 0 0;color:var(--muted)}
+.real-form{display:grid;gap:14px;min-width:0}
+.real-form-panel{display:grid;gap:12px}
+.real-form-grid,.real-line-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.real-form-grid label,.real-line-fields label{min-width:0;overflow-wrap:anywhere}
+.real-form-grid input,.real-form-grid select,.real-line-fields input,.real-line-fields select{width:100%;min-width:0;font-size:max(16px,1rem)}
+.real-form-choices,.real-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.real-line-list{display:grid;gap:10px}
+.real-line{border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0}
+.real-line-label,.real-form-total{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:6px}
+.real-buyer-field,.real-invoice-field{display:flex;align-items:flex-start;flex-direction:column;gap:5px;min-width:0;overflow-wrap:anywhere}
+.real-buyer-field .btn,.real-invoice-field .btn{max-width:100%;white-space:normal;text-align:left}
+.real-picker-results{display:grid;gap:5px;max-height:52vh;overflow:auto;min-width:0}
+.real-picker-row{display:grid;grid-template-columns:minmax(0,1fr) 80px auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.real-picker-row>div{min-width:0;overflow-wrap:anywhere}.real-picker-qty{width:100%;min-width:0;font-size:16px}
+.real-picker .searchbar{margin-bottom:8px}
+.real-details .summary-amount{overflow-wrap:anywhere}
+@media(max-width:600px){
+ .real-row{grid-template-columns:20px minmax(0,1fr) minmax(85px,.65fr) 16px;gap:7px;padding:12px}
+ .real-row-name{grid-column:2;grid-row:1}.real-row-meta{grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;gap:5px}.real-row-amount{grid-column:3;grid-row:1/span 2}.real-row>svg:last-child{grid-column:4;grid-row:1/span 2}
+ .real-form-grid,.real-line-fields{grid-template-columns:minmax(0,1fr)}
+ .real-picker-row{grid-template-columns:minmax(0,1fr) 80px}.real-picker-row>div{grid-column:1/-1}
+}
+@media(max-width:350px){.real-row{grid-template-columns:18px minmax(0,1fr) 16px}.real-row-amount{grid-column:2;grid-row:3;justify-self:start;text-align:left}.real-row>svg:last-child{grid-column:3;grid-row:1/span 3}.real-actions .btn{width:100%}}

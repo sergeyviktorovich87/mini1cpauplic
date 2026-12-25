@@ -1,0 +1,14 @@
+/data/
+.env
+.env.*
+*.sqlite3
+*.sqlite3-*
+*.pem
+*.key
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+/state/
+mini.env
+/.test-browsers/

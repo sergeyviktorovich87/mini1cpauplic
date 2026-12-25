@@ -1,0 +1,43 @@
+const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict');
+const engine=process.env.MINI_BROWSER==='webkit'?webkit:chromium,options={headless:true};
+if(engine===chromium)options.args=['--no-sandbox'];
+(async()=>{const browser=await engine.launch(options);try{
+ const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:320,height:480}}),p=await ctx.newPage(),errors=[],writes=[],updatePayloads=[];
+ p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(r.method()==='POST'){const url=new URL(r.url()).pathname;writes.push(url);if(url==='/api/v1/updates')updatePayloads.push(r.postDataJSON())}});
+ const b=(name,root=p)=>root.getByRole('button',{name,exact:true});
+ const back=async(label)=>{const a=b(label);if(await a.isVisible())await a.click();else await b('Назад',p.locator('.mini-mobilebar')).click()};
+ const h=async name=>{await p.getByRole('heading',{name,exact:true}).waitFor();await p.waitForFunction(()=>!document.querySelector('.skeleton')&&!document.querySelector('#app').hidden&&!Array.from(document.querySelectorAll('button')).some(x=>x.dataset.busy==='1'))};
+ await p.goto('https://localhost:18443/');await p.getByLabel('Логин').fill('a');await p.getByLabel('Пароль').fill('test-demo-password-A1');await b('Войти').click();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'A'});await h('Главная');
+ const drawer=async()=>{await b('Открыть меню').click();const d=p.getByRole('dialog',{name:'Меню'});await d.waitFor();return d};
+ let d=await drawer();
+ assert.equal(await b('Оформление',d).count(),0);assert.equal(await b('Реквизиты',d).count(),0);assert.equal(await b('Выйти',d).count(),0);
+ // At short viewport, verify the working menu can scroll while Settings stays put.
+ const fixed=await d.locator('.settings-entry').boundingBox();
+ assert.ok(fixed.height>=44&&fixed.y+fixed.height<=480);
+ await d.locator('.side-scroll').evaluate(e=>{e.scrollTop=e.scrollHeight});
+ const after=await d.locator('.settings-entry').boundingBox();assert.ok(Math.abs(after.y-fixed.y)<=1);
+ await b('Настройки',d).click();await h('Настройки');
+ const installedVersion=await p.evaluate(async()=>{const r=await fetch('/healthz',{cache:'no-store'});return (await r.json()).version});
+ assert.equal(installedVersion,'0.1.1-alpha20');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
+ assert.equal(await b('Сотрудники и доступ').count(),0);assert.equal(await b('Организации и аккаунт').count(),0);assert.equal(await b('Управление платформой').count(),0);assert.equal(await b('Обновления').count(),0);
+ await b('Реквизиты организации').click();await h('Реквизиты');
+ const field=p.getByLabel('Наименование',{exact:true});await field.fill('Unsaved synthetic organization');
+ let prompts=0;const dismiss=dlg=>{prompts++;dlg.dismiss()};p.on('dialog',dismiss);await back('К настройкам');await p.waitForTimeout(100);p.off('dialog',dismiss);
+ assert.equal(prompts,1);assert.equal(await field.inputValue(),'Unsaved synthetic organization');
+ p.once('dialog',dlg=>dlg.accept());await back('К настройкам');await h('Настройки');
+ await b('Оформление').click();await h('Оформление');await b('Тёмная').click();await p.getByRole('slider',{name:'Размер текста'}).press('End');await b('Применить').click();await p.getByText('Оформление сохранено на этом устройстве.',{exact:true}).waitFor();await back('К настройкам');await h('Настройки');
+ for(const width of [320,390,1440]){await p.setViewportSize({width,height:780});const m=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(m.scroll<=m.w+1,JSON.stringify(m))}
+ await p.setViewportSize({width:320,height:480});await back('К работе');await h('Главная');d=await drawer();assert.ok((await d.locator('.settings-entry').boundingBox()).y<480);await b('Настройки',d).click();await h('Настройки');/* Passkey routes require the exact HTTPS origin (443), not this fixture's 18443. Real navigation is asserted in test_passkey_browser.cjs. */ assert.ok(await b('Безопасность').isEnabled());assert.equal(await p.evaluate(async()=>{const s=await(await fetch('/api/v1/session')).json();return (await fetch('/api/v1/passkeys',{headers:{'X-Mini-Actor':s.actor},cache:'no-store'})).status}),403);await b('Выйти из аккаунта').click();await b('Войти').waitFor();
+ // The platform owner (legacy root b), not organization owner a, can request a host update.
+ await p.getByLabel('Логин').fill('b');await p.getByLabel('Пароль').fill('test-demo-password-B2');await b('Войти').click();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'B'});await h('Главная');
+ d=await drawer();await b('Настройки',d).click();await h('Настройки');await b('Обновления').click();await h('Обновления');await p.getByText('Доступно обновление',{exact:true}).waitFor();
+ assert.equal(await b('Проверить').isEnabled(),true);assert.equal(await b('Обновить').isEnabled(),true);
+ const approved=await p.evaluate(async()=>await(await fetch('/api/v1/updates',{cache:'no-store'})).json());assert.ok(approved.request_id);await p.getByText('Синтетическое исправление <b>текст</b>',{exact:true}).waitFor();assert.equal(await p.locator('.update-changes li b').count(),0);
+ for(const width of [320,390,720]){await p.setViewportSize({width,height:780});const m=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(m.scroll<=m.w+1,JSON.stringify(m))}
+ p.once('dialog',dlg=>dlg.dismiss());await b('Обновить').click();assert.equal(writes.filter(x=>x==='/api/v1/updates').length,0);
+ p.once('dialog',dlg=>dlg.accept());await b('Обновить').click();await p.getByText('Запрос принят',{exact:true}).waitFor();await h('Обновления');
+ assert.equal(await b('Проверить').isEnabled(),false);assert.equal(await b('Обновить').isEnabled(),false);
+ assert.equal(writes.filter(x=>x==='/api/v1/updates').length,1);assert.deepEqual(updatePayloads,[{action:'apply',checked_request_id:approved.request_id}]);
+ assert.deepEqual(errors,[]);assert.ok(writes.every(x=>['/api/v1/login','/api/v1/logout','/api/v1/updates'].includes(x)),JSON.stringify(writes));
+ console.log('SETTINGS_BROWSER_OK fixed footer, 320x480, role gating, back navigation, dirty cancel, dark 125%, no financial writes')
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

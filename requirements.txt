@@ -1,0 +1,15 @@
+Django==5.2.20
+gunicorn==27.0.1
+asgiref==3.14.0
+sqlparse==0.6.1
+reportlab==4.4.10
+pillow==13.0.0
+charset-normalizer==3.5.3
+webauthn==2.6.0
+asn1crypto==1.5.1
+cbor2==6.3.0
+cryptography==51.0.1
+pyOpenSSL==26.5.1
+cffi==2.1.1
+pycparser==3.12
+typing-extensions==4.16.0
