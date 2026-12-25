@@ -14,12 +14,13 @@ try{
   const r=await p.evaluate(()=>{let a=document.querySelector('.login-scene'),f=document.querySelector('.login-card'),brand=document.querySelector('.login-side'),art=document.querySelector('.login-brand-art'),s=getComputedStyle(art);const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom}};return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,f:box(f),brand:box(brand),background:s.backgroundImage,display:s.display,inputs:[...a.querySelectorAll('input,button')].map(e=>({...box(e),h:e.getBoundingClientRect().height}))}});
   assert.ok(r.scroll<=r.w+1,JSON.stringify(r));assert.ok(r.f.width<=361&&r.f.left>=0&&r.f.right<=width,JSON.stringify(r));
   assert.ok(r.inputs.every(e=>e.left>=-1&&e.right<=width+1&&e.h>=44),JSON.stringify(r));
-  assert.equal(r.display!=='none'&&r.background.includes('login-amur.webp'),width>=650);if(width>=650)assert.ok(r.f.left>width*.28&&r.brand.right<=r.f.left,JSON.stringify(r));
+  assert.equal(r.display!=='none'&&r.background.includes('login-landscape.svg'),width>=650);if(width>=650)assert.ok(r.f.left>width*.28&&r.brand.right<=r.f.left,JSON.stringify(r));
   if(width>=1024)assert.ok(r.brand.right<r.f.left,JSON.stringify(r));
   await b('Войти').scrollIntoViewIfNeeded();assert.ok(await b('Войти').isVisible());assert.ok(await p.getByText('Вход в личный рабочий аккаунт',{exact:true}).isVisible());
   if(process.env.MINI_LOGIN_SCREENSHOTS){await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:process.env.MINI_LOGIN_SCREENSHOTS+'/login-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'x'+height+'.png'})}
  }
  for(const [w,h] of [[320,640],[390,844],[720,900],[840,380],[1440,900]])await geometry(w,h);
+ const artwork=await p.request.get('https://localhost:18443/login-landscape.svg');assert.ok(artwork.ok());assert.match(artwork.headers()['content-type'],/^image\/svg\+xml/);assert.match(await artwork.text(),/<svg\b/);
  await login.fill('a');await password.fill('synthetic-preview-only');await b('Показать введённое').click();assert.equal(await password.getAttribute('type'),'text');assert.equal(await password.inputValue(),'synthetic-preview-only');assert.equal(await b('Скрыть введённое').getAttribute('aria-pressed'),'true');
  // Simulate the app going to the background on a Fold without relying on OS visibility APIs.
  await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
