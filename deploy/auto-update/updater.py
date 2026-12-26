@@ -450,14 +450,20 @@ def save_state(state,data):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
-def apply_package(root,app):
+def apply_package(root,app,installer_args=(),lock_fd=None):
     # No read token in command arguments/environment. The signed, reviewed
     # package owns Mini1C deployment lock, schema check, backup, rollback.
     env={k:os.environ[k] for k in ("PATH","LANG","LC_ALL","TZ") if k in os.environ}
     # On systemd timeout/stop, forward TERM to the signed installer and its
     # children, allowing its rollback trap a finite recovery window. SIGKILL
     # or machine failure cannot guarantee rollback; the pre-entry latch stays.
-    proc=subprocess.Popen(["/bin/bash",str(root/"deploy/update-pilot.sh")],cwd=app,env=env,start_new_session=True)
+    pass_fds=()
+    if lock_fd is not None:
+        require(type(lock_fd) is int and lock_fd>=3,"MIGRATION_LOCK_FD_INVALID")
+        info=os.fstat(lock_fd);expected=LOCK.lstat()
+        require((info.st_dev,info.st_ino)==(expected.st_dev,expected.st_ino) and stat.S_ISREG(info.st_mode) and info.st_uid==0 and info.st_nlink==1 and stat.S_IMODE(info.st_mode)==0o600,"MIGRATION_LOCK_FD_INVALID")
+        pass_fds=(lock_fd,);env["MINI1C_MIGRATION_LOCK_FD"]=str(lock_fd)
+    proc=subprocess.Popen(["/bin/bash",str(root/"deploy/update-pilot.sh"),*installer_args],cwd=app,env=env,start_new_session=True,pass_fds=pass_fds)
     old_handlers={}
     def forward(sig,_frame):
         try:os.killpg(proc.pid,sig)
@@ -481,7 +487,7 @@ def migration_hashes(manifest):
     require(bool(migrations),"SCHEMA_MANIFEST_EMPTY")
     return migrations
 
-def installed_manifest(app,current):
+def archived_manifest(app,current):
     version_key(current)
     # The current release sources and manifest are private to root. Tie the
     # manifest to the running container image label, not a mutable app path.
@@ -491,7 +497,10 @@ def installed_manifest(app,current):
     p=app/"releases"/current/"MANIFEST.sha256"
     st=p.lstat()
     require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022 and st.st_nlink==1 and 0<st.st_size<=MAX_METADATA,"SCHEMA_MANIFEST_FILE")
-    data=p.read_bytes()
+    return p.read_bytes()
+
+def installed_manifest(app,current):
+    data=archived_manifest(app,current)
     actual=subprocess.check_output(["/usr/bin/docker","inspect","-f","{{.Config.Image}} {{.Image}}","mini1c-app-1"],stderr=subprocess.DEVNULL,timeout=10).decode().strip().split()
     require(len(actual)==2 and actual[0]=="mini1c:"+current and re.fullmatch(r"sha256:[0-9a-f]{64}",actual[1]),"SCHEMA_RUNNING_IMAGE_UNCONFIRMED")
     label=subprocess.check_output(["/usr/bin/docker","image","inspect","-f",'{{index .Config.Labels "org.mini1c.release-manifest"}}',actual[1]],stderr=subprocess.DEVNULL,timeout=10).decode().strip()
@@ -529,6 +538,8 @@ def run_update(api,signers,app,state,retry=False,health=local_health,apply=apply
     current=installed(app)
     require(health(app,current),"INSTALLED_HEALTH_UNCONFIRMED")
     status=load_state(state)
+    if status.get("migration_pending") is not None or status.get("migration_receipt",{}).get("resume_pending") is True:
+        print("MINI1C_REVIEWED_MIGRATION_HELD",flush=True);return ("held",current,None)
     high=max((current,status.get("highest_success",current)),key=version_key)
     # Persist every healthy observation immediately, even when no release is
     # found or the channel fails. A manual rollback cannot erase this floor.
@@ -775,6 +786,7 @@ def activate_public_channel(config,app,state,commit,api=None,health=local_health
     require(hmac.compare_digest(local,api.bootstrap_manifest(commit)),"PUBLIC_BOOTSTRAP_MANIFEST_MISMATCH")
     with tempfile.TemporaryDirectory(prefix="attestation-preflight-",dir=state) as d:cli_check(Path(d))
     old=load_state(state)
+    require(old.get("migration_pending") is None and old.get("migration_receipt",{}).get("resume_pending") is not True,"PUBLIC_MIGRATION_RECOVERY_REQUIRED")
     require(version_key(current)>=version_key(old.get("highest_success",current)) and version_key(current)>=version_key(old.get("highest_attempt",current)),"PUBLIC_BOOTSTRAP_BELOW_MONOTONIC_FLOOR")
     marker=config/PUBLIC_CONFIG
     if marker.exists() or marker.is_symlink():
@@ -782,12 +794,7 @@ def activate_public_channel(config,app,state,commit,api=None,health=local_health
     if old.get("channel_mode")==PUBLIC_MODE and old.get("public_version")==current:
         require(old.get("public_commit")==commit,"PUBLIC_BOOTSTRAP_REANCHOR_SAME_VERSION")
     if old.get("channel_mode")==PUBLIC_MODE and old.get("public_version")!=current:
-        require(version_key(current)>version_key(old["public_version"]),"PUBLIC_BOOTSTRAP_REANCHOR_DOWNGRADE")
-        api.main_descends(old["public_commit"])
-        # Explicit manual bridge can include intervening commits, but the
-        # reviewed bootstrap must descend from the previous pinned source.
-        comparison=api.get_json("/repos/"+PUBLIC_REPO+"/compare/"+old["public_commit"]+"..."+commit+"?per_page=1")
-        require(comparison.get("status")=="ahead" and comparison.get("merge_base_commit",{}).get("sha")==old["public_commit"],"PUBLIC_BOOTSTRAP_REANCHOR_GRAPH")
+        raise UpdateError("PUBLIC_REANCHOR_REQUIRES_REVIEWED_MIGRATION_TRANSACTION")
     require(old.get("channel_mode") in (None,PUBLIC_MODE),"INVALID_CHANNEL_MODE")
     old.update(channel_mode=PUBLIC_MODE,highest_success=current,public_version=current,public_commit=commit)
     for k in ("available","highest_attempt","failed"):old.pop(k,None)
@@ -812,10 +819,152 @@ def verify_public_ready(config,app,state,fd,commit,health=local_health):
     current=installed(app);require(health(app,current),"INSTALLED_HEALTH_UNCONFIRMED")
     require(json.loads(only_root_file(config/PUBLIC_CONFIG,4096))==public_channel_marker(),"PUBLIC_CHANNEL_CONFIG_INVALID")
     saved=load_state(state)
-    require(saved.get("channel_mode")==PUBLIC_MODE and saved.get("public_commit")==commit and saved.get("public_version")==current and saved.get("highest_success")==current and "failed" not in saved and "highest_attempt" not in saved,"PUBLIC_CHANNEL_ANCHOR_UNCONFIRMED")
+    require(saved.get("channel_mode")==PUBLIC_MODE and saved.get("public_commit")==commit and saved.get("public_version")==current and saved.get("highest_success")==current and "failed" not in saved and "highest_attempt" not in saved and saved.get("migration_pending") is None and saved.get("migration_receipt",{}).get("resume_pending") is not True,"PUBLIC_CHANNEL_ANCHOR_UNCONFIRMED")
     status_data=status_or_none(fd)
     require(isinstance(status_data,dict) and status_data.get("state")=="ready" and status_data.get("installed")==current and status_data.get("available") is None and status_data.get("request_id") is None and status_data.get("auto_enabled") is timer_enabled(),"PUBLIC_CHANNEL_STATUS_UNCONFIRMED")
     return current
+
+MIGRATION_FROM="0.1.1-alpha20"
+MIGRATION_TO="0.1.1-alpha21"
+MIGRATION_FILE="ledger/migrations/0022_party_registry_details.py"
+MIGRATION_TIMERS=("mini1c-update.timer","mini1c-update-request.timer")
+
+def active_migration_timers():
+    active=[]
+    for timer in MIGRATION_TIMERS:
+        result=subprocess.run(["/usr/bin/systemctl","is-active","--quiet",timer],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+        require(result.returncode in (0,3),"MIGRATION_TIMER_STATE_UNKNOWN")
+        if result.returncode==0:active.append(timer)
+    return active
+
+def stop_migration_timers():
+    subprocess.run(["/usr/bin/systemctl","stop",*MIGRATION_TIMERS],check=True,timeout=30)
+    require(not active_migration_timers(),"MIGRATION_TIMERS_NOT_STOPPED")
+
+def resume_migration_timers(timers):
+    require(type(timers) is list and len(set(timers))==len(timers) and set(timers)<=set(MIGRATION_TIMERS),"MIGRATION_TIMER_STATE_INVALID")
+    if timers:subprocess.run(["/usr/bin/systemctl","start",*timers],check=True,timeout=30)
+    require(set(active_migration_timers())==set(timers),"MIGRATION_TIMER_RESUME_UNCONFIRMED")
+
+def current_image_id(app,v):
+    # Running healthy container, not just mutable local image tag.
+    raw=subprocess.check_output(["/usr/bin/docker","inspect","-f","{{.Config.Image}} {{.Image}} {{.State.Running}} {{.State.Health.Status}}","mini1c-app-1"],stderr=subprocess.DEVNULL,timeout=15).decode().split()
+    require(len(raw)==4 and raw[0]=="mini1c:"+v and re.fullmatch(r"sha256:[0-9a-f]{64}",raw[1]) and raw[2:]==["true","healthy"],"MIGRATION_RUNNING_IMAGE_UNCONFIRMED")
+    return raw[1]
+
+def retained_image_manifest(image_id):
+    require(isinstance(image_id,str) and re.fullmatch(r"sha256:[0-9a-f]{64}",image_id),"MIGRATION_OLD_IMAGE_ID_INVALID")
+    value=subprocess.check_output(["/usr/bin/docker","image","inspect","-f",'{{index .Config.Labels "org.mini1c.release-manifest"}}',image_id],stderr=subprocess.DEVNULL,timeout=15).decode().strip()
+    require(SHA.fullmatch(value),"MIGRATION_OLD_IMAGE_UNCONFIRMED")
+    return value
+
+def ledger_migration_names(manifest):
+    return {PurePosixPath(path).stem for path in migration_hashes(manifest) if path.startswith("ledger/migrations/") and path.endswith(".py") and not path.endswith("/__init__.py")}
+
+def applied_ledger_migrations(app):
+    script="import sqlite3,json; c=sqlite3.connect('file:/data/mini.sqlite3?mode=ro',uri=True); print(json.dumps([r[0] for r in c.execute('SELECT name FROM django_migrations WHERE app=? ORDER BY name',('ledger',))]))"
+    raw=subprocess.check_output(["/usr/bin/docker","exec","mini1c-app-1","python","-c",script],stderr=subprocess.DEVNULL,timeout=20)
+    require(0<len(raw)<=65536,"MIGRATION_HISTORY_UNCONFIRMED")
+    names=json.loads(raw)
+    require(isinstance(names,list) and all(isinstance(n,str) and re.fullmatch(r"[a-z0-9_]+",n) for n in names) and len(names)==len(set(names)),"MIGRATION_HISTORY_UNCONFIRMED")
+    return set(names)
+
+def exact_0022_migration(old_manifest,new_manifest):
+    old=migration_hashes(old_manifest);new=migration_hashes(new_manifest)
+    require(set(new)-set(old)=={MIGRATION_FILE} and all(new.get(p)==h for p,h in old.items()),"MIGRATION_0022_SCOPE_MISMATCH")
+    before=ledger_migration_names(old_manifest);after=ledger_migration_names(new_manifest)
+    require(len(before)==21 and "0021_realization_paper" in before and after==before|{"0022_party_registry_details"},"MIGRATION_0022_INVENTORY_MISMATCH")
+    return before,after
+
+def reviewed_migration(api,app,state,version,commit,runtime_sha,lock_fd,*,recover=False,
+        health=local_health,manifest_reader=installed_manifest,archive_reader=archived_manifest,
+        image_reader=current_image_id,old_label_reader=retained_image_manifest,history_reader=applied_ledger_migrations,
+        apply=apply_package,active_timers=active_migration_timers,stop_timers=stop_migration_timers,resume_timers=resume_migration_timers,progress=None):
+    """Explicit fixed alpha20 -> alpha21 transaction. Caller holds updater lock.
+
+    No UI/automatic handler can reach this function. Preserve exact root
+    journal and old trust anchor until a verified installer/witness succeeds.
+    Recovery never clears a latch or changes a database by guessing.
+    """
+    require(getattr(api,"public_attestation",False) is True,"MIGRATION_PUBLIC_CHANNEL_REQUIRED")
+    require(version==MIGRATION_TO and isinstance(commit,str) and COMMIT.fullmatch(commit) and isinstance(runtime_sha,str) and SHA.fullmatch(runtime_sha),"MIGRATION_APPROVAL_INVALID")
+    status=load_state(state)
+    require(status.get("channel_mode")==PUBLIC_MODE,"MIGRATION_PUBLIC_CHANNEL_REQUIRED")
+    journal=status.get("migration_pending")
+    receipt=status.get("migration_receipt")
+    completed=journal is None and isinstance(receipt,dict) and receipt.get("resume_pending") is True
+    if completed:journal=receipt
+    current=installed(app);require(health(app,current),"INSTALLED_HEALTH_UNCONFIRMED")
+    if journal is None:
+        require(not recover,"MIGRATION_NO_PENDING_RECOVERY")
+        require(current==MIGRATION_FROM and status.get("public_version")==current and status.get("highest_success")==current and isinstance(status.get("public_commit"),str) and COMMIT.fullmatch(status["public_commit"]),"MIGRATION_PREDECESSOR_ANCHOR_REQUIRED")
+        require("failed" not in status and "highest_attempt" not in status,"MIGRATION_PREVIOUS_ATTEMPT_HELD")
+        old_sha=status["public_commit"]
+        old_manifest=manifest_reader(app,current)
+        old_runtime=hashlib.sha256(old_manifest).hexdigest()
+        old_image=image_reader(app,current)
+    else:
+        require(recover and isinstance(journal,dict),"MIGRATION_EXPLICIT_RECOVERY_REQUIRED")
+        require(journal.get("from")==MIGRATION_FROM and journal.get("target")==version and journal.get("source")==commit and journal.get("runtime_sha")==runtime_sha,"MIGRATION_RECOVERY_APPROVAL_MISMATCH")
+        old_sha=journal.get("old_commit");old_runtime=journal.get("old_runtime");old_image=journal.get("old_image")
+        require(isinstance(old_sha,str) and COMMIT.fullmatch(old_sha) and isinstance(old_runtime,str) and SHA.fullmatch(old_runtime) and isinstance(old_image,str) and re.fullmatch(r"sha256:[0-9a-f]{64}",old_image),"MIGRATION_JOURNAL_INVALID")
+        expected_anchor=(version,commit,version) if completed else (MIGRATION_FROM,old_sha,MIGRATION_FROM)
+        require((status.get("public_version"),status.get("public_commit"),status.get("highest_success"))==expected_anchor,"MIGRATION_JOURNAL_ANCHOR_MISMATCH")
+        require(current in (MIGRATION_FROM,MIGRATION_TO) and (not completed or current==MIGRATION_TO),"MIGRATION_RECOVERY_VERSION_UNCONFIRMED")
+        old_manifest=archive_reader(app,MIGRATION_FROM)
+        require(hashlib.sha256(old_manifest).hexdigest()==old_runtime and old_label_reader(old_image)==old_runtime,"MIGRATION_OLD_IMAGE_UNCONFIRMED")
+        if current==MIGRATION_FROM:
+            require(image_reader(app,current)==old_image and manifest_reader(app,current)==old_manifest,"MIGRATION_OLD_IMAGE_UNCONFIRMED")
+    api.verify_repo()
+    require(hmac.compare_digest(api.bootstrap_manifest(old_sha),old_manifest),"MIGRATION_PREDECESSOR_SOURCE_MANIFEST_MISMATCH")
+    selected=select_release(api.releases(),MIGRATION_FROM,True)
+    require(selected is not None and selected[0]==version,"MIGRATION_RELEASE_NOT_PROMOTED")
+    require(api.release_source(version,old_sha)==commit,"MIGRATION_APPROVED_SOURCE_CHANGED")
+    assets=selected[1];z,s,proof=release_names(version,True)
+    checksum=api.asset(assets[s],4096);bundle=api.asset(assets[proof],MAX_BUNDLE)
+    digest=verify_checksum(checksum,z)
+    if journal is not None:require(journal.get("archive_sha")==digest,"MIGRATION_RECOVERY_ARCHIVE_CHANGED")
+    with tempfile.TemporaryDirectory(prefix="reviewed-migration-",dir=state) as d:
+        work=Path(d);blob=api.asset(assets[z],MAX_ZIP)
+        require(hmac.compare_digest(hashlib.sha256(blob).hexdigest(),digest),"OUTER_CHECKSUM_MISMATCH")
+        verify_attestation(blob,bundle,commit,work);root=safe_unpack(blob,work);verify_package_target(root,version)
+        new_manifest=(root/"MANIFEST.sha256").read_bytes()
+        require(hashlib.sha256(new_manifest).hexdigest()==runtime_sha,"MIGRATION_APPROVED_MANIFEST_MISMATCH")
+        before,after=exact_0022_migration(old_manifest,new_manifest)
+        live_history=history_reader(app)
+        if current==MIGRATION_FROM:
+            require(live_history==before or (journal is not None and live_history==after),"MIGRATION_OLD_SCHEMA_UNCONFIRMED")
+        else:
+            require(manifest_reader(app,current)==new_manifest and live_history==after,"MIGRATION_TARGET_WITNESS_UNCONFIRMED")
+            image_reader(app,current)
+        require(installed(app)==current and health(app,current),"INSTALL_STATE_CHANGED")
+        api.verify_repo();require(api.release_source(version,old_sha)==commit,"PUBLIC_RELEASE_CHANGED_BEFORE_INSTALL")
+        if journal is None:
+            journal={"from":MIGRATION_FROM,"target":version,"source":commit,"runtime_sha":runtime_sha,"archive_sha":digest,"old_commit":old_sha,"old_runtime":old_runtime,"old_image":old_image,"timers":active_timers()}
+            status.pop("available",None);status["migration_pending"]=journal
+            save_state(state,status)
+        require(type(journal.get("timers")) is list and len(set(journal["timers"]))==len(journal["timers"]) and set(journal["timers"])<=set(MIGRATION_TIMERS),"MIGRATION_TIMER_STATE_INVALID")
+        # Timers stopped only after durable journal. Process holds same root
+        # lock throughout; installer inherits this lock and acquires deploy lock.
+        stop_timers()
+        if progress:progress("applying",current,version)
+        if not completed:
+            # Even recovery of an already-current healthy target reruns the
+            # exact verified installer's idempotent no-op/schema/backup gates.
+            code=apply(root,app,installer_args=("--approve-migration-0022",runtime_sha),lock_fd=lock_fd)
+            require(code==0,"MINI1C_REVIEWED_MIGRATION_INSTALLER_FAILED")
+            require(installed(app)==version and health(app,version) and manifest_reader(app,version)==new_manifest and history_reader(app)==after,"MIGRATION_TARGET_WITNESS_UNCONFIRMED")
+            image_reader(app,version)
+            # Atomic durable trust anchor promotion only after all witnesses.
+            status.update(highest_success=version,public_version=version,public_commit=commit)
+            status.pop("migration_pending",None)
+            status["migration_receipt"]={**journal,"resume_pending":True}
+            save_state(state,status)
+        resume_timers(journal["timers"])
+        status["migration_receipt"]["resume_pending"]=False
+        save_state(state,status)
+        print("MINI1C_REVIEWED_MIGRATION_OK",version,flush=True)
+        return version
 
 def main(argv=None):
     parser=argparse.ArgumentParser()
@@ -826,13 +975,15 @@ def main(argv=None):
     parser.add_argument("--initialize-status",action="store_true")
     parser.add_argument("--activate-public",metavar="REVIEWED_INSTALLED_COMMIT")
     parser.add_argument("--verify-public-ready",metavar="REVIEWED_INSTALLED_COMMIT")
+    parser.add_argument("--apply-reviewed-migration",nargs=3,metavar=("VERSION","COMMIT","RUNTIME_SHA256"))
+    parser.add_argument("--recover-reviewed-migration",nargs=3,metavar=("VERSION","COMMIT","RUNTIME_SHA256"))
     args=parser.parse_args(argv)
     os.umask(0o077)
     fd=None;request=None
     try:
         require(os.geteuid()==0,"ROOT_REQUIRED")
         require(args.check_config or args.config_dir==CONFIG,"CONFIG_OVERRIDE_DENIED")
-        require(sum((args.check_config,args.retry_failed,args.poll_requests,args.initialize_status,bool(args.activate_public),bool(args.verify_public_ready)))<=1,"MODE_CONFLICT")
+        require(sum((args.check_config,args.retry_failed,args.poll_requests,args.initialize_status,bool(args.activate_public),bool(args.verify_public_ready),bool(args.apply_reviewed_migration),bool(args.recover_reviewed_migration)))<=1,"MODE_CONFLICT")
         if args.check_config:
             require(PRIVATE_CHANNEL_ENABLED,"PRIVATE_CHANNEL_NOT_IN_PUBLIC_BUILD")
             root_dir(args.config_dir);trusted_signers(args.config_dir)
@@ -848,8 +999,15 @@ def main(argv=None):
                 # Normal timer/poll contention is an expected harmless no-op.
                 # Explicit activation/verification/initialization must not be
                 # reported successful without acquiring the updater lock.
-                return 1 if args.activate_public or args.initialize_status or args.verify_public_ready else 0
+                return 1 if args.activate_public or args.initialize_status or args.verify_public_ready or args.apply_reviewed_migration or args.recover_reviewed_migration else 0
             fd=app_data_fd(APP)
+            if args.apply_reviewed_migration or args.recover_reviewed_migration:
+                api,signers=configured_channel(CONFIG,STATE)
+                try:
+                    current=reviewed_migration(api,APP,STATE,*(args.apply_reviewed_migration or args.recover_reviewed_migration),lock.fileno(),recover=bool(args.recover_reviewed_migration),progress=lambda phase,cur,avail:publish_status(fd,phase,cur,avail))
+                except Exception:
+                    publish_status(fd,"held",observed_version(APP));raise
+                publish_status(fd,"updated",current);return 0
             if args.activate_public:
                 root_dir(CONFIG)
                 current=activate_public_channel(CONFIG,APP,STATE,args.activate_public)
@@ -864,6 +1022,8 @@ def main(argv=None):
                 print("MINI1C_PUBLIC_READY_CONFIRMED",current,flush=True)
                 return 0
             if args.initialize_status:
+                saved=load_state(STATE)
+                require(saved.get("migration_pending") is None and saved.get("migration_receipt",{}).get("resume_pending") is not True,"PUBLIC_MIGRATION_RECOVERY_REQUIRED")
                 v=observed_version(APP);require(v is not None,"INSTALLED_HEALTH_UNCONFIRMED")
                 migration_hashes(installed_manifest(APP,v))
                 publish_status(fd,"ready",v)

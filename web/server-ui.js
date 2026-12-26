@@ -804,7 +804,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha20"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha21"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -999,22 +999,34 @@ function buyerLookupCurrent(scope){
 function lookupText(value,max,empty=false){
  return typeof value==="string"&&value.length<=max&&(empty||value.trim().length>0)&&!/[\x00-\x1f\ud800-\udfff]/u.test(value)
 }
+const REGISTRY_LIMITS={full_name:300,ogrn:15,management_name:180,management_post:120,entrepreneur_name:180};
+const REGISTRY_LABELS={full_name:"Полное наименование",ogrn:"ОГРН / ОГРНИП",management_name:"Руководитель",management_post:"Должность руководителя",entrepreneur_name:"ФИО предпринимателя"};
+function validOgrn(s,inn){
+ const length=inn.length===10?13:15;
+ return typeof s==="string"&&s.length===length&&/^[0-9]+$/.test(s)&&!/^[0]+$/.test(s)&&BigInt(s.slice(0,-1))%BigInt(length===13?11:13)%10n===BigInt(s.slice(-1))
+}
+function lookupRegistry(v,inn){
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==Object.keys(REGISTRY_LIMITS).length||!Object.entries(REGISTRY_LIMITS).every(([k,n])=>lookupText(v[k],n,true)))throw new ApiError(502,"lookup_bad_response");
+ if(v.ogrn&&!validOgrn(v.ogrn,inn)||inn.length===10&&v.entrepreneur_name||inn.length===12&&(v.management_name||v.management_post))throw new ApiError(502,"lookup_bad_response");
+ return Object.fromEntries(Object.keys(REGISTRY_LIMITS).map(k=>[k,v[k]]))
+}
 function lookupMatches(data,inn,kpp=""){
  // Validate the narrow public result again before any display or form fill. Never trust arbitrary provider properties.
  if(!data||!Number.isSafeInteger(data.revision)||!Array.isArray(data.found)||data.found.length>10||typeof data.limited!=="boolean")throw new ApiError(502,"lookup_bad_response");
  for(const r of data.found){
-  if(!r||!lookupText(r.name,150)||!lookupText(r.address,190,true)||r.inn!==inn||
+  if(!r||!Object.keys(r).every(k=>["name","address","inn","kpp","status","branch","registry"].includes(k))||!lookupText(r.name,150)||!lookupText(r.address,190,true)||r.inn!==inn||
     typeof r.status!=="string"||typeof r.branch!=="string"||typeof r.kpp!=="string"||!Object.prototype.hasOwnProperty.call(LOOKUP_STATUS,r.status)||!Object.prototype.hasOwnProperty.call(LOOKUP_BRANCH,r.branch)||
-    (inn.length===10?(!/^[0-9]{9}$/.test(r.kpp)||r.kpp==="000000000"||r.branch==="INDIVIDUAL"):(r.kpp!==""||r.branch!=="INDIVIDUAL"))||
+    (inn.length===10?(!/^[0-9]{9}$/.test(r.kpp)||r.kpp==="000000000"||r.branch==="INDIVIDUAL"):(r.kpp!==""||r.branch!=="INDIVIDUAL"||r.address!==""))||
     (kpp&&r.kpp!==kpp))throw new ApiError(502,"lookup_bad_response");
  }
- return data.found.map(r=>({name:r.name,inn:r.inn,kpp:r.kpp,address:r.address,status:r.status,branch:r.branch}))
+ return data.found.map(r=>({name:r.name,inn:r.inn,kpp:r.kpp,address:r.address,status:r.status,branch:r.branch,...(Object.prototype.hasOwnProperty.call(r,"registry")?{registry:lookupRegistry(r.registry,inn)}:{})}))
 }
 function lookupInput(controls){
  const inn=controls.inn.value.trim(),kpp=controls.kpp.value.trim();
  if(!/^(?:[0-9]{10}|[0-9]{12})$/.test(inn))throw Error("Введите ИНН из 10 или 12 цифр.");
- if(kpp&&(inn.length===12||!/^[0-9]{9}$/.test(kpp)||kpp==="000000000"))throw Error("Для организации укажите КПП из 9 цифр. Для ИП оставьте КПП пустым.");
- return {inn,kpp};
+ if(inn.length===12)return {inn,kpp:"",originalKpp:kpp}; // IP search never sends stale legal-entity KPP.
+ if(kpp&&(!/^[0-9]{9}$/.test(kpp)||kpp==="000000000"))throw Error("Для организации укажите КПП из 9 цифр.");
+ return {inn,kpp,originalKpp:kpp};
 }
 async function revalidateBuyerLookup(scope){
  // Network checks and visibility boundaries keep any result out of another organization or a hidden screen.
@@ -1028,11 +1040,55 @@ async function revalidateBuyerLookup(scope){
  if(!buyerLookupCurrent(scope)){alert("Данные изменились. Проверьте актуальные реквизиты перед повторным поиском.");return false}
  return !document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate
 }
+const BASE_IDENTITY_LABELS={name:"Название",address:"Адрес"};
+function registryTransition(values,provenance,identity,supplied={},labels=REGISTRY_LABELS){
+ const next={},manual=[];
+ for(const k of Object.keys(labels)){
+  const value=values[k]||"",source=provenance[k];
+  if(supplied[k]){next[k]={value:supplied[k],identity,source:"auto"};continue}
+  if(!value){next[k]={value:"",identity,source:"manual"};continue}
+  if(source?.value===value&&source.identity===identity){next[k]={...source};continue}
+  if(source?.value===value&&source.source==="auto"){next[k]={value:"",identity,source:"auto"};continue}
+  // A manually edited or untracked nonempty field may belong to another
+  // counterparty. It must not be rebound silently.
+  manual.push(k);next[k]={value,identity,source:"manual"};
+ }
+ if(manual.length&&!window.confirm("ИНН или КПП изменились. Перенести вручную введённые сведения в карточку нового контрагента? "+manual.map(k=>labels[k]).join(", ")))return null;
+ return next
+}
 function fillBuyerFromLookup(scope,controls,result,expected){
- if(!buyerLookupCurrent(scope)||controls.inn.value.trim()!==expected.inn||controls.kpp.value.trim()!==expected.kpp)return false;
- // Explicitly copy only the four legal identity fields; phone, email, contract, and every other field are left untouched.
- for(const k of ["name","inn","kpp","address"]){
-  if(controls[k].value!==result[k]){controls[k].value=result[k];controls[k].dispatchEvent(new Event("input",{bubbles:true}))}
+ if(!buyerLookupCurrent(scope)||controls.inn.value.trim()!==expected.inn||controls.kpp.value.trim()!==(expected.originalKpp??expected.kpp))return false;
+ const identity=result.inn+"|"+result.kpp;
+ let next=null;
+ const baseValues=Object.fromEntries(Object.keys(BASE_IDENTITY_LABELS).map(k=>[k,controls[k].value]));
+ const baseNext=registryTransition(baseValues,scope.baseProvenance||{},identity,result.branch==="INDIVIDUAL"?{...result,address:""}:result,BASE_IDENTITY_LABELS);
+ if(!baseNext){scope.registrySelectionCancelled=true;return false}
+ if(scope.registryControls){
+  const values=Object.fromEntries(Object.keys(REGISTRY_LIMITS).map(k=>[k,scope.registryControls[k].value]));
+  next=registryTransition(values,scope.registryProvenance,identity,result.registry||{});
+  if(!next){scope.registrySelectionCancelled=true;return false}
+ }
+ scope.registrySelectionCancelled=false;
+ // Explicit result selection permits replacing supplied legal identity values.
+ // A selected IP has no KPP; clear a stale KPP rather than preserve it.
+ for(const k of ["inn","kpp"]){
+  const supplied=result[k]||(k==="kpp"&&result.branch==="INDIVIDUAL");
+  if(supplied&&controls[k].value!==result[k]){controls[k].value=result[k];controls[k].dispatchEvent(new Event("input",{bubbles:true}))}
+ }
+ for(const [k,binding] of Object.entries(baseNext)){
+  const control=controls[k];
+  if(control.value!==binding.value){control.value=binding.value;control.dispatchEvent(new Event("input",{bubbles:true}))}
+  if(scope.baseProvenance)scope.baseProvenance[k]=binding;
+ }
+ if(next){
+  for(const [k,binding] of Object.entries(next)){
+   const control=scope.registryControls[k];
+   if(control.value!==binding.value){control.value=binding.value;control.dispatchEvent(new Event("input",{bubbles:true}))}
+   // The input listener also handles real manual typing; the explicit
+   // lookup result takes precedence over that synthetic input event.
+   scope.registryProvenance[k]=binding;
+  }
+  if(result.registry)scope.registryPanel.setAttribute("open","");
  }
  return true
 }
@@ -1044,12 +1100,13 @@ function showBuyerLookupMatches(scope,controls,expected,rows,limited){
    el("b",{class:"lookup-result-name"},r.name),
    text("ИНН "+r.inn+(r.kpp?" · КПП "+r.kpp:"")),
    text(r.address||"Адрес не указан"),
+   r.registry?el("div",{class:"lookup-registry"},Object.entries(REGISTRY_LABELS).filter(([k])=>r.registry[k]).map(([k,label])=>text(label+": "+r.registry[k])),r.branch!=="INDIVIDUAL"&&!r.registry.management_name?text("Руководитель: сведения не предоставлены."):null):text("Расширенные сведения пока недоступны на сервере."),
    r.status!=="ACTIVE"?el("p",{class:"lookup-caution"},"Проверьте статус перед оформлением новых документов."):null,
    el("button",{type:"button",class:"btn soft lookup-fill","aria-label":"Заполнить "+r.name+(r.kpp?", КПП "+r.kpp:""),click:()=>{
     if(!navigationAllowed())return;
     run(async()=>{
      if(!await revalidateBuyerLookup(scope))return;
-     if(!fillBuyerFromLookup(scope,controls,r,expected)){alert("Реквизиты изменились. Повторите поиск.");return}
+     if(!fillBuyerFromLookup(scope,controls,r,expected)){if(!scope.registrySelectionCancelled)alert("Реквизиты изменились. Повторите поиск.");return}
      dialog.close();alert("Реквизиты заполнены. Проверьте их и сохраните контрагента.")
     })
    }},icon("check"),"Заполнить"))
@@ -1067,7 +1124,7 @@ function lookupFailure(e){
 }
 async function lookupBuyer(scope,controls){
  if(!buyerLookupCurrent(scope))return;
- const expected=lookupInput(controls),body=expected.kpp?expected:{inn:expected.inn};
+ const expected=lookupInput(controls),body=expected.kpp?{inn:expected.inn,kpp:expected.kpp}:{inn:expected.inn};
  try{
   const result=await api("orgs/"+scope.id+"/counterparty-lookup","POST",body,null,scope.actor);
   if(!buyerLookupCurrent(scope)||document.hidden||app.hidden||foregroundCheck||foregroundGate)return;
@@ -1075,7 +1132,7 @@ async function lookupBuyer(scope,controls){
   if(result.revision!==scope.revision){alert("Данные изменились. Проверьте актуальную версию перед поиском.");return}
   const rows=lookupMatches(result,expected.inn,expected.kpp);
   if(!rows.length){alert(result.limited?"Точный филиал не найден. Укажите КПП или заполните вручную.":"Контрагент не найден. Проверьте ИНН или заполните вручную.");return}
-  if(controls.inn.value.trim()!==expected.inn||controls.kpp.value.trim()!==expected.kpp)return;
+  if(controls.inn.value.trim()!==expected.inn||controls.kpp.value.trim()!==(expected.originalKpp??expected.kpp))return;
   showBuyerLookupMatches(scope,controls,expected,rows,result.limited)
  }catch(e){
   if(e.status===401)throw e;
@@ -1094,7 +1151,37 @@ async function buyerForm(r){
   return [k,n]
  }));
  const innSlot=el("div",{class:"inn-lookup-field"},field(fields.inn,controls.inn));
- const formNode=form(Object.keys(fields).map(k=>k==="inn"?innSlot:field(fields[k],controls[k])),f=>write("buyers",{party:r?.id||null,details:Object.fromEntries(Object.keys(fields).map(k=>[k,f.get(k)]))}));
+ const registryOriginal=Object.fromEntries(Object.keys(REGISTRY_LIMITS).map(k=>[k,r?.registry?.[k]||""]));
+ const registryIdentity=(r?.details?.inn||"")+"|"+(r?.details?.kpp||""),registryProvenance=Object.fromEntries(Object.entries(registryOriginal).map(([k,value])=>[k,{value,identity:registryIdentity,source:"auto"}]));
+ const baseProvenance=Object.fromEntries(Object.keys(BASE_IDENTITY_LABELS).map(k=>[k,{value:controls[k].value,identity:registryIdentity,source:"auto"}]));
+ for(const [k,control] of Object.entries(controls))if(k in BASE_IDENTITY_LABELS)control.addEventListener("input",()=>{baseProvenance[k]={value:control.value,identity:controls.inn.value.trim()+"|"+controls.kpp.value.trim(),source:"manual"}});
+ const registryControls=Object.fromEntries(Object.entries(REGISTRY_LIMITS).map(([k,max])=>{
+  const n=input("registry_"+k,registryOriginal[k]);n.required=false;n.setAttribute("maxlength",String(max));if(k==="ogrn")n.setAttribute("inputmode","numeric");return [k,n]
+ }));
+ for(const [k,control] of Object.entries(registryControls)){
+  control.addEventListener("input",()=>{registryProvenance[k]={value:control.value,identity:controls.inn.value.trim()+"|"+controls.kpp.value.trim(),source:"manual"}});
+ }
+ const registryPanel=el("details",{class:"registry-details",open:Object.values(registryOriginal).some(Boolean)},el("summary",{},"Дополнительные реквизиты"),text("Проверьте данные реестра. При изменении ИНН/КПП неизменённые прежние сведения не переносятся."),Object.entries(REGISTRY_LABELS).map(([k,label])=>field(label,registryControls[k])));
+ const formNode=form([Object.keys(fields).map(k=>k==="inn"?innSlot:field(fields[k],controls[k])),registryPanel],f=>{
+  const details=Object.fromEntries(Object.keys(fields).map(k=>[k,f.get(k)])),currentIdentity=details.inn.trim()+"|"+details.kpp.trim(),changedIdentity=registryIdentity!==currentIdentity;
+  const baseValues=Object.fromEntries(Object.keys(BASE_IDENTITY_LABELS).map(k=>[k,details[k]]));
+  const baseNext=registryTransition(baseValues,baseProvenance,currentIdentity,{},BASE_IDENTITY_LABELS);
+  if(!baseNext)return;
+  if(!baseNext.name.value.trim())throw Error("Укажите название нового контрагента после изменения ИНН или КПП.");
+  for(const [k,binding] of Object.entries(baseNext))details[k]=binding.value;
+  const values=Object.fromEntries(Object.keys(REGISTRY_LIMITS).map(k=>[k,f.get("registry_"+k)||""]));
+  const next=registryTransition(values,registryProvenance,currentIdentity);
+  if(!next)return;
+  const registry=Object.fromEntries(Object.entries(next).map(([k,binding])=>[k,binding.value]));
+  const edited=Object.keys(registry).some(k=>registry[k]!==registryOriginal[k]);
+  const payload={party:r?.id||null,details};
+  if((!changedIdentity&&edited)||(changedIdentity&&Object.values(registry).some(Boolean))){
+   if(!/^(?:[0-9]{10}|[0-9]{12})$/.test(details.inn.trim()))throw Error("Для дополнительных реквизитов укажите ИНН.");
+   if(registry.ogrn&&!validOgrn(registry.ogrn,details.inn.trim()))throw Error("Проверьте контрольные цифры ОГРН / ОГРНИП.");
+   payload.registry=registry
+  }
+  return write("buyers",payload)
+ });
  open(r?"Контрагент":"Новый контрагент",panel(formNode,r?button(r.archived?"Восстановить":"В архив",()=>{if(!mayLeave())return;run(()=>write("buyers/archive",{party:r.id,archived:!r.archived}))}):null));
  const helper=el("div",{class:"inn-lookup-helper","aria-live":"polite"});
  if(!lookupRoleAllowed()){
@@ -1102,7 +1189,7 @@ async function buyerForm(r){
   return; // No remote access from demo/viewer/missing profile.
  }
  innSlot.append(helper);
- const scope=buyerLookupScope(formNode);
+ const scope=Object.assign(buyerLookupScope(formNode),{registryControls,registryPanel,registryProvenance,baseProvenance});
  const stillCurrent=()=>buyerLookupCurrent(scope)&&!document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate;
  const fallback=(message,retry=true)=>{
   if(!stillCurrent())return;

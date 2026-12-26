@@ -812,3 +812,5 @@ html[data-mini-size="125"] .work-metric strong{font-size:1.25rem}
 .inn-lookup-helper small{font-size:inherit;overflow-wrap:anywhere}
 .inn-lookup-retry{justify-self:start;min-height:44px;white-space:normal}
 .inn-list-hint{margin:0 0 8px;line-height:1.4}
+
+.registry-details{display:grid;gap:8px;min-width:0;border-top:1px solid var(--line);padding-top:10px}.registry-details summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0;font-weight:650}.registry-details[open]>*:not(summary){margin-bottom:8px}.registry-details p,.lookup-registry p{font-size:.8rem;line-height:1.4;overflow-wrap:anywhere}.lookup-registry{display:grid;gap:4px;min-width:0}

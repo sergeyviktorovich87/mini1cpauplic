@@ -10,7 +10,7 @@ NEW="0021_realization_paper"
 TABLE="ledger_realizationpaper"
 TRIGGERS={"mini_realization_paper_insert","mini_realization_paper_update","mini_realization_paper_delete"}
 
-def inspect_state(path, same_schema=False):
+def inspect_state(path, same_schema=False, registry_applied=False):
     p=Path(path)
     if not p.is_file() or p.is_symlink():return "unknown"
     try:
@@ -23,7 +23,7 @@ def inspect_state(path, same_schema=False):
             trigs={n for n, in c.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
             if not (REQUIRED|DOC_TABLES|WORKSPACE_TABLES)<=schema or not PRIOR_TRIGGERS<=trigs:return "unknown"
             migrations=[x[0] for x in c.execute("SELECT name FROM django_migrations WHERE app='ledger'")]
-            expected=EXPECTED|({NEW} if m==1 else set())
+            expected=EXPECTED|({NEW} if m==1 else set())|({"0022_party_registry_details"} if registry_applied else set())
             if set(migrations)!=expected or len(migrations)!=len(expected):return "unknown"
             if (m,table,t) not in ((0,0,set()),(1,1,TRIGGERS)):return "unknown"
             if c.execute("PRAGMA integrity_check").fetchall()!=[("ok",)] or c.execute("PRAGMA foreign_key_check").fetchone():return "unknown"

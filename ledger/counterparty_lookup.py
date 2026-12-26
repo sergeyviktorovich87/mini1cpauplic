@@ -58,8 +58,8 @@ def lookup_slot(user):
         rows.append(row)
     for row in rows:row.attempts+=1;row.save(update_fields=['window_start','attempts'])
     return True
-def provider_lookup(inn,kpp):
-    req=Request(URL,data=json.dumps({'inn':inn,'kpp':kpp},ensure_ascii=True).encode(),headers={'Content-Type':'application/json','Accept':'application/json'},method='POST')
+def _provider_lookup(inn,kpp,url):
+    req=Request(url,data=json.dumps({'inn':inn,'kpp':kpp},ensure_ascii=True).encode(),headers={'Content-Type':'application/json','Accept':'application/json'},method='POST')
     try:
         with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=8) as r:
             if r.status!=200 or r.headers.get_content_type()!='application/json':raise LookupError('lookup_invalid_response',502)
@@ -67,6 +67,7 @@ def provider_lookup(inn,kpp):
             if len(payload)>65536:raise LookupError('lookup_invalid_response',502)
         result=json.loads(payload)
     except HTTPError as e:
+        if e.code==404 and url==URL+'/v2':raise LookupError('legacy_proxy',404)
         if e.code==429:raise LookupError('lookup_throttled',429)
         if e.code==502:raise LookupError('lookup_invalid_response',502)
         raise LookupError('lookup_unavailable',503)
@@ -75,6 +76,15 @@ def provider_lookup(inn,kpp):
         if isinstance(e,LookupError):raise
         raise LookupError('lookup_invalid_response',502)
     return validate_safe(result,inn,kpp)
+def provider_lookup(inn,kpp):
+    # v2 path is capability negotiation: legacy sidecars reject it before any
+    # external request. The old path always returns the old six-field schema,
+    # including when the app is rolled back against an upgraded sidecar.
+    try:return _provider_lookup(inn,kpp,URL+'/v2')
+    except LookupError as e:
+        if e.code!='legacy_proxy':raise
+        return _provider_lookup(inn,kpp,URL)
+
 @require_http_methods(['GET','POST'])
 def lookup(request,org_id):
     try:

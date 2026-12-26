@@ -35,6 +35,8 @@ node scripts/test_catalog_picker_ui.cjs
 node scripts/test_workspace_ui.cjs
 python scripts/test_workspace_rollback_guard.py
 python scripts/test_workspace_compatible_guard.py
+python scripts/test_registry_bridge_guard.py
+python scripts/test_lookup_upgrade_v2.py
 python scripts/test_public_demo_fixture.py
 python scripts/test_print_assets_rollback_guard.py
 python scripts/test_historical_vat_rollback_guard.py
@@ -42,6 +44,8 @@ python scripts/test_paper_rollback_guard.py
 python scripts/test_paper_specimen.py "$work/test-paper-specimen"
 python deploy/auto-update/tests/test_updater.py
 python deploy/auto-update/tests/test_public_channel.py
+python deploy/auto-update/tests/test_reviewed_migration.py
+python deploy/auto-update/tests/test_bootstrap_predecessor.py
 # Real HTTPS browser fixture, independent DB per browser.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$work/key.pem" -out "$work/cert.pem" -subj /CN=localhost -addext subjectAltName=DNS:localhost >/dev/null 2>&1
 for browser in chromium webkit; do

@@ -9,10 +9,11 @@ from .lookup_common import decode_provider,validate_query,LookupError,validate_s
 from .counterparty_lookup import provider_lookup,LOOKUP_BUSY
 INN='1234567894' # checksum-valid synthetic string, NEVER queried on network
 KPP1='123456789';KPP2='123456780'
+OGRN='123456789012'+str(int('123456789012')%11%10)
 def record(kpp=KPP1,inn=INN,status='ACTIVE',branch='MAIN'):
-    return {'value':'ignored','data':{'type':'LEGAL','inn':inn,'kpp':kpp,'name':{'short_with_opf':'ООО ТЕСТ'},'state':{'status':status},'branch_type':branch,'address':{'value':'Учебная улица'},'management':{'name':'not returned'},'phone':'not returned','ogrn':'not returned'}}
+    return {'value':'ignored','data':{'type':'LEGAL','inn':inn,'kpp':kpp,'name':{'short_with_opf':'ООО ТЕСТ','full_with_opf':'Общество с ограниченной ответственностью ТЕСТ'},'state':{'status':status},'branch_type':branch,'address':{'value':'Учебная улица'},'management':{'name':'Синтетический Руководитель','post':'Директор'},'ogrn':OGRN,'phone':'not returned'}}
 def result(*items):return {'suggestions':list(items)}
-def safe():return decode_provider(result(record(),record(KPP2,branch='BRANCH')),INN,'')
+def safe(expanded=False):return decode_provider(result(record(),record(KPP2,branch='BRANCH')),INN,'',expanded=expanded)
 class LookupParsingTests(TestCase):
     def test_parser(self):
         rows=safe()['found'];self.assertEqual(len(rows),2);self.assertEqual(set(rows[0]),{'name','inn','kpp','address','status','branch'});self.assertEqual(rows[1]['branch'],'BRANCH');self.assertEqual(decode_provider(result(),INN,'')['found'],[])
@@ -23,14 +24,37 @@ class LookupParsingTests(TestCase):
             with self.assertRaises(LookupError):validate_query(v,k)
     def test_private_address_omitted_for_entrepreneur(self):
         prefix='1234567890';a=sum(k*int(prefix[j]) for j,k in enumerate([7,2,4,10,3,5,9,4,6,8]))%11%10;prefix+=str(a);b=sum(k*int(prefix[j]) for j,k in enumerate([3,7,2,4,10,3,5,9,4,6,8]))%11%10;inn=prefix+str(b)
-        row=record(kpp='',inn=inn);row['data']['type']='INDIVIDUAL';row['data']['address']={'value':'Синтетический частный адрес'}
+        row=record(kpp='',inn=inn);row['data']['type']='INDIVIDUAL';row['data']['address']={'value':'Синтетический частный адрес'};row['data']['fio']={'surname':'Условный','name':'Предприниматель','patronymic':None}
         self.assertEqual(decode_provider(result(row),inn,'')['found'][0]['address'],'')
+        expanded=decode_provider(result(row),inn,'',expanded=True)['found'][0]
+        self.assertEqual(expanded['address'],'');self.assertEqual(expanded['registry']['management_name'],'');self.assertEqual(expanded['registry']['entrepreneur_name'],'Условный Предприниматель')
+    def test_expanded_registry_and_legacy_compatibility(self):
+        row=safe(True)['found'][0]
+        self.assertEqual(row['registry']['management_name'],'Синтетический Руководитель')
+        self.assertEqual(row['registry']['management_post'],'Директор')
+        self.assertEqual(row['registry']['ogrn'],OGRN)
+        self.assertTrue(row['registry']['full_name'].startswith('Общество'))
+        self.assertNotIn('phone',row)
+        self.assertNotIn('registry',safe()['found'][0])
+        missing=record();missing['data']['management']=None;missing['data']['ogrn']='bad'
+        extra=decode_provider(result(missing),INN,'',expanded=True)['found'][0]['registry']
+        self.assertEqual(extra['management_name'],'');self.assertEqual(extra['ogrn'],'')
+        invalid=safe(True);invalid['found'][0]['registry']['private_phone']='sensitive'
+        with self.assertRaises(LookupError):validate_safe(invalid,INN,'')
+    @patch('ledger.counterparty_lookup.build_opener')
+    def test_v2_404_falls_back_legacy_only(self,op):
+        opener=op.return_value
+        context=opener.open.return_value
+        r=context.__enter__.return_value;r.status=200;r.headers.get_content_type.return_value='application/json';r.read.return_value=json.dumps(safe()).encode()
+        opener.open.side_effect=[HTTPError('http://mini1c-lookup:8091/lookup/v2',404,'old',None,None),context]
+        self.assertEqual(provider_lookup(INN,''),safe())
+        self.assertEqual([x.args[0].full_url for x in opener.open.call_args_list],['http://mini1c-lookup:8091/lookup/v2','http://mini1c-lookup:8091/lookup'])
     @patch('ledger.counterparty_lookup.build_opener')
     def test_transport(self,op):
         response=op.return_value.open.return_value.__enter__.return_value
         response.status=200;response.headers.get_content_type.return_value='application/json';response.read.return_value=json.dumps(safe()).encode()
         self.assertEqual(provider_lookup(INN,''),safe());request=op.return_value.open.call_args.args[0]
-        self.assertEqual(request.full_url,'http://mini1c-lookup:8091/lookup');self.assertEqual(json.loads(request.data),{'inn':INN,'kpp':''});self.assertIsNone(request.get_header('Authorization'))
+        self.assertEqual(request.full_url,'http://mini1c-lookup:8091/lookup/v2');self.assertEqual(json.loads(request.data),{'inn':INN,'kpp':''});self.assertIsNone(request.get_header('Authorization'))
         response.read.return_value=b'{}'
         with self.assertRaises(LookupError):provider_lookup(INN,'')
         op.return_value.open.side_effect=socket.timeout()

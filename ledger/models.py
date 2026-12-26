@@ -119,6 +119,13 @@ class PartyDetails(models.Model):
     party=models.OneToOneField(Party,on_delete=models.PROTECT)
     data=models.JSONField()
 
+class PartyRegistryDetails(models.Model):
+    # Additive metadata, intentionally separate from immutable legal document snapshots.
+    party=models.OneToOneField(Party,on_delete=models.PROTECT,related_name="registry_details")
+    inn=models.CharField(max_length=12)
+    kpp=models.CharField(max_length=9,blank=True)
+    data=models.JSONField()
+
 class CatalogItem(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
     organization=models.ForeignKey(Organization,on_delete=models.PROTECT)
