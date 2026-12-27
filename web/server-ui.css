@@ -904,3 +904,33 @@ html[data-mini-size="125"] .work-metric strong{font-size:1.25rem}
 
 /* At the largest supported text size, keep both native date fields fully readable on narrow screens. */
 @media(max-width:360px){html[data-mini-size="125"] .strict-invoice :is(.invoice-number-date,.invoice-terms){grid-template-columns:minmax(0,1fr)}}
+
+/* Approved dashboard and full-height waterfront navigation. Keep custom backgrounds and display preferences intact. */
+html:not([data-mini-bg="plain"]):not([data-mini-bg="photo"]) body:has(.mini-work)::before{inset:0;height:100dvh;clip-path:none;opacity:1;background:linear-gradient(180deg,rgba(239,244,253,.60),rgba(239,244,253,.78) 42%,rgba(226,235,249,.79)),url("/login-waterfront.webp") center/cover no-repeat}
+html[data-mini-theme="dark"]:not([data-mini-bg="plain"]):not([data-mini-bg="photo"]) body:has(.mini-work)::before{background:linear-gradient(180deg,#0b142c80,#172238c0 52%,#172238cf),url("/login-waterfront.webp") center/cover no-repeat}
+html:not([data-mini-bg="plain"]):not([data-mini-bg="photo"]) body:has(.mini-work) :is(.mini-side,.drawer-inner){background:linear-gradient(180deg,#07152fe8,#0b1c3edb 46%,#07142fa8 76%,#07142fe8),url("/login-waterfront.webp") 22% bottom/cover no-repeat}
+:is(.mini-side,.drawer-inner) .side-fixed{background:transparent;border-color:#ffffff32}
+:is(.mini-side,.drawer-inner) .side-scroll .org-picker{background:#102039bb;border-color:#ffffff40;border-radius:10px;padding:9px 10px}
+:is(.mini-side,.drawer-inner) .side-scroll .org-picker select{background:#162642;color:var(--ink)}
+:is(.mini-side,.drawer-inner) nav{gap:4px}
+:is(.mini-side,.drawer-inner) .side-nav-divider{height:1px;background:#ffffff40;margin:8px 0}
+:is(.mini-side,.drawer-inner) .navlink{border-radius:8px;padding:9px 12px;min-height:44px;font-size:.94rem}
+:is(.mini-side,.drawer-inner) .role-mark>svg{background:#ffffff24}
+html:not([data-mini-accent]) :is(.mini-side,.drawer-inner,.mini-content:has(>.work-summary)){--accent:#225bc7;--accent-hover:#1a4dac;--accent-dark:#2154b2}
+html:not([data-mini-accent]) :is(.mini-side,.drawer-inner){--accent-dark:#fff}
+html[data-mini-theme="dark"]:not([data-mini-accent]) .mini-content:has(>.work-summary){--accent-dark:#b0c9ff}
+.mini-content:has(>.work-summary)>.mini-header .desktop-context{margin-bottom:14px;padding-bottom:10px;overflow-wrap:anywhere}
+.mini-content:has(>.work-summary)>.mini-header .mini-page-action{position:static;padding:0;border:0;background:transparent;width:auto;max-width:100%}
+.mini-content:has(>.work-summary)>.mini-header .mini-primary{min-width:0;white-space:normal}
+.mini-content:has(>.work-summary) .mini-period{border-radius:10px}
+.work-summary .panel,.mini-content:has(>.work-summary)>.doc-list{border-radius:12px;background:var(--surface);box-shadow:0 6px 20px #102a5510}
+.work-summary .work-metrics{grid-template-columns:repeat(2,minmax(0,1fr));overflow:hidden}
+.work-summary .work-metric:nth-child(odd){border-left:0}
+.work-summary .work-metric:nth-child(n+3){border-top:1px solid var(--line)}
+.work-summary .work-attention{border-color:var(--line)}
+.work-summary .work-metric strong{overflow-wrap:anywhere;min-width:0}
+.appearance-bg-option[data-bg="mountains"]::before{background:url("/login-waterfront.webp") center/cover no-repeat;clip-path:none}
+.appearance-preview[data-mini-bg="mountains"]::before{inset:0;height:100%;clip-path:none;opacity:1;background:linear-gradient(#eff4fa99,#e2ebf9bb),url("/login-waterfront.webp") center/cover no-repeat}
+.appearance-preview[data-mini-theme="dark"][data-mini-bg="mountains"]::before{background:linear-gradient(#101a3288,#172238cc),url("/login-waterfront.webp") center/cover no-repeat}
+@media (max-width:760px){.mini-content:has(>.work-summary){padding-bottom:calc(20px + env(safe-area-inset-bottom))}.mini-content:has(>.work-summary)>.mini-header .heading-row{align-items:center;gap:8px}.mini-content:has(>.work-summary)>.mini-header .heading-row .mini-page-action{margin:0}.work-summary{gap:12px}}
+@media (prefers-reduced-motion:reduce){.mini-side,.drawer-inner{scroll-behavior:auto}}

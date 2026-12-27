@@ -13,15 +13,37 @@ if(engine===chromium)options.args=['--no-sandbox'];
  const state=()=>p.evaluate(()=>({theme:document.documentElement.getAttribute('data-mini-theme'),accent:document.documentElement.getAttribute('data-mini-accent'),size:document.documentElement.getAttribute('data-mini-size'),density:document.documentElement.getAttribute('data-mini-density'),photo:!!document.querySelector('.appearance-global-photo:not([hidden])')}));
  const noOverflow=async()=>{const r=await p.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,buttons:[...document.querySelectorAll('button')].filter(x=>x.offsetWidth&&x.offsetHeight).filter(x=>x.getBoundingClientRect().right>innerWidth+1||x.getBoundingClientRect().left< -1).map(x=>x.textContent.trim())}));assert.ok(r.scroll<=r.width+1,JSON.stringify(r));assert.deepEqual(r.buttons,[],JSON.stringify(r))};
  const save=async()=>{await button('Применить').click();await p.getByText('Оформление сохранено на этом устройстве.',{exact:true}).waitFor()};
- await p.goto('https://localhost:18443/');await signIn('a','test-demo-password-A1','A');assert.equal((await state()).theme,null);
+
+ const dashboardLayout=async(expectedBuiltIn,label)=>{
+  for(const [width,height] of [[320,780],[390,844],[720,900],[1440,900]]){
+   await p.setViewportSize({width,height});await noOverflow();
+   assert.equal(await p.locator('.work-metric').count(),4);
+   assert.equal(await p.locator('.work-panorama').count(),0);
+   const metrics=await p.locator('.work-metrics').evaluate(e=>{const r=[...e.children].map(c=>c.getBoundingClientRect());return {twoColumns:Math.abs(r[0].top-r[1].top)<2&&r[1].left>r[0].left&&r[2].top>r[0].top,overflow:e.scrollWidth>e.clientWidth+1}});assert.ok(metrics.twoColumns&&!metrics.overflow,JSON.stringify(metrics));
+   assert.equal(await p.evaluate(()=>{const s=getComputedStyle(document.body,'::before');return s.display!=='none'&&s.backgroundImage.includes('login-waterfront.webp')}),expectedBuiltIn);
+   const action=p.locator('.mini-header .mini-page-action');if(await action.count())assert.equal(await action.evaluate(e=>getComputedStyle(e).position),'static');
+   if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+'/dashboard-'+label+'-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'.png'});
+   const drawer=await button('Открыть меню').isVisible();if(drawer)await button('Открыть меню').click();
+   const side=drawer?p.getByRole('dialog',{name:'Меню'}):p.locator('.mini-side');await side.waitFor();
+   assert.equal(await side.locator('.side-nav-divider').count(),1);assert.equal(await side.locator('.side-landscape').count(),0);assert.equal(await side.locator('nav').getByRole('button').count(),6);
+   assert.equal(await side.getByRole('button',{name:'Настройки',exact:true}).count(),1);assert.equal(await side.getByText('Мой аккаунт',{exact:true}).count(),1);assert.equal(await side.getByRole('combobox',{name:'Организация'}).count(),1);
+   assert.ok(await side.locator('.side-fixed').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1&&e.getBoundingClientRect().top>=0));assert.equal(await side.locator('.side-scroll').evaluate(e=>getComputedStyle(e).overflowY),'auto');
+   const sideBuiltIn=await side.locator('.side-scroll').evaluate(e=>getComputedStyle(e.closest('.drawer-inner,.mini-side')).backgroundImage.includes('login-waterfront.webp'));assert.equal(sideBuiltIn,expectedBuiltIn);
+   if(process.env.MINI_INVOICE_SCREENSHOTS&&drawer)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+'/sidebar-'+label+'-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'.png'});
+   if(drawer)await button('Закрыть меню',side).click();await noOverflow();
+  }
+  await p.setViewportSize({width:320,height:780});
+ };
+ await p.goto('https://localhost:18443/');await signIn('a','test-demo-password-A1','A');assert.equal((await state()).theme,null);await dashboardLayout(true,'default');
  await menu('Оформление');await heading('Оформление');await button('Тёмная').click();await button('Синий').click();await button('Компактная').click();await p.getByRole('slider',{name:'Размер текста'}).press('End');await p.getByRole('slider',{name:'Непрозрачность панелей'}).press('Home');
  assert.equal((await state()).theme,null);assert.equal(await p.locator('.appearance-preview').getAttribute('data-mini-theme'),'dark');
  await save();assert.deepEqual(await state(),{theme:'dark',accent:'blue',size:'125',density:'compact',photo:false});
  for(const width of [320,390,1440]){await p.setViewportSize({width,height:844});await noOverflow()}
+ await button('К настройкам').click();await button('К работе').click();await heading('Главная');await dashboardLayout(true,'dark-builtin');await menu('Оформление');await heading('Оформление');
  await p.setViewportSize({width:390,height:844});await p.locator('input[type="file"]').setInputFiles('web/icon-512.png');await button('Удалить фото').waitFor();await p.locator('.appearance-preview-photo:not([hidden])').waitFor();await save();await p.locator('.appearance-global-photo:not([hidden])').waitFor();assert.equal((await state()).photo,true);
  assert.deepEqual(writes.map(x=>new URL(x).pathname),['/api/v1/login']);assert.deepEqual(external,[]);
  // Retain same owner's preferences across reload; never paint on a different user's login/organization.
- await p.reload();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'A'});await heading('Главная');await p.locator('.appearance-global-photo:not([hidden])').waitFor();assert.equal((await state()).theme,'dark');await noOverflow();
+ await p.reload();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'A'});await heading('Главная');await p.locator('.appearance-global-photo:not([hidden])').waitFor();assert.equal((await state()).theme,'dark');await noOverflow();await dashboardLayout(false,'dark-custom');
  await menu('Выйти');await button('Войти').waitFor();assert.equal((await state()).theme,null);assert.equal((await state()).photo,false);
  await signIn('b','test-demo-password-B2','B');assert.equal((await state()).theme,null);assert.equal((await state()).photo,false);await menu('Выйти');await button('Войти').waitFor();
  await signIn('a','test-demo-password-A1','A');await p.locator('.appearance-global-photo:not([hidden])').waitFor();await menu('Оформление');await heading('Оформление');
@@ -29,6 +51,7 @@ if(engine===chromium)options.args=['--no-sandbox'];
  await button('По умолчанию').click();assert.equal((await state()).theme,'dark');assert.equal(await p.locator('.appearance-preview').getAttribute('data-mini-theme'),'light');await save();assert.equal((await state()).theme,null);assert.equal((await state()).photo,false);
  await button('Системная').click();await save();await p.emulateMedia({colorScheme:'dark'});await p.waitForFunction(()=>document.documentElement.getAttribute('data-mini-theme')==='dark');await p.emulateMedia({colorScheme:'light'});await p.waitForFunction(()=>document.documentElement.getAttribute('data-mini-theme')==='light');
  await button('По умолчанию').click();await save();assert.equal((await state()).theme,null);
+ await button('Без фона').click();await save();await button('К настройкам').click();await button('К работе').click();await heading('Главная');await dashboardLayout(false,'plain');await menu('Оформление');await heading('Оформление');await button('По умолчанию').click();await save();
  assert.ok(p.url().startsWith('https://localhost:18443/'));assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  console.log('APPEARANCE_BROWSER_OK: strict HTTPS/CSP, preview, dark/system, 320/390/1440, local photo, reload, logout, independent account, reset, no writes beyond auth');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
