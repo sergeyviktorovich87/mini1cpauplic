@@ -10,17 +10,24 @@ try{
  assert.equal(await password.getAttribute('type'),'password');assert.equal(await login.getAttribute('placeholder'),'Ваш логин');assert.equal(await password.getAttribute('placeholder'),'Ваш пароль');assert.equal(await login.getAttribute('autocomplete'),'username');assert.equal(await password.getAttribute('autocomplete'),'current-password');
  // Auth changes may not be sent on preview, rotation, or password reveal.
  async function geometry(width,height){
-  await p.setViewportSize({width,height});
-  const r=await p.evaluate(()=>{let a=document.querySelector('.login-scene'),f=document.querySelector('.login-card'),brand=document.querySelector('.login-side'),art=document.querySelector('.login-brand-art'),s=getComputedStyle(art);const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom}};return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,f:box(f),brand:box(brand),background:s.backgroundImage,display:s.display,inputs:[...a.querySelectorAll('input,button')].map(e=>({...box(e),h:e.getBoundingClientRect().height}))}});
-  assert.ok(r.scroll<=r.w+1,JSON.stringify(r));assert.ok(r.f.width<=361&&r.f.left>=0&&r.f.right<=width,JSON.stringify(r));
+  await p.setViewportSize({width,height});await p.evaluate(()=>scrollTo(0,0));
+  const r=await p.evaluate(()=>{const a=document.querySelector('.login-scene'),f=document.querySelector('.login-card'),photo=document.querySelector('.login-side'),content=document.querySelector('.login-content'),brand=document.querySelector('.login-brand'),art=document.querySelector('.login-brand-art'),s=getComputedStyle(art);const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom,height:r.height}};return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,f:box(f),photo:box(photo),content:box(content),brand:box(brand),art:box(art),background:s.backgroundImage,display:s.display,scheme:getComputedStyle(a).colorScheme,inputs:[...a.querySelectorAll('input,button')].map(e=>({...box(e),h:e.getBoundingClientRect().height}))}});
+  assert.ok(r.scroll<=r.w+1,JSON.stringify(r));assert.ok(r.f.width<=561&&r.f.left>=0&&r.f.right<=width,JSON.stringify(r));
   assert.ok(r.inputs.every(e=>e.left>=-1&&e.right<=width+1&&e.h>=44),JSON.stringify(r));
-  assert.equal(r.display!=='none'&&r.background.includes('login-landscape.svg'),width>=650);if(width>=650)assert.ok(r.f.left>width*.28&&r.brand.right<=r.f.left,JSON.stringify(r));
-  if(width>=1024)assert.ok(r.brand.right<r.f.left,JSON.stringify(r));
+  assert.equal(r.display!=='none'&&r.background.includes('login-waterfront.webp'),true);assert.ok(r.art.width>=r.photo.width-1&&r.art.height>=r.photo.height-1,JSON.stringify(r));
+  if(width>=650){assert.equal(r.scheme,'light');assert.ok(r.photo.width>=width*.44&&r.photo.width<=width*.56&&r.photo.height>=height-1&&r.photo.right<=r.f.left&&r.brand.bottom<=r.f.top&&Math.abs(r.brand.left-r.f.left)<=4,JSON.stringify(r))}
+  else{assert.equal(r.scheme,'dark');assert.ok(r.photo.width>=width-1&&r.photo.height>=176&&r.content.top<r.photo.bottom&&r.brand.bottom<r.content.top,JSON.stringify(r));if(height>=640)assert.ok(r.content.top>=height*.27&&r.content.top<=height*.38,JSON.stringify(r))}
+  assert.equal(await login.count(),1);assert.equal(await password.count(),1);
+  const support=await p.evaluate(()=>typeof PublicKeyCredential!=='undefined'&&!!navigator.credentials&&isSecureContext);assert.equal(await b('Войти по биометрии').count(),support?1:0);
   await b('Войти').scrollIntoViewIfNeeded();assert.ok(await b('Войти').isVisible());assert.ok(await p.getByText('Вход в личный рабочий аккаунт',{exact:true}).isVisible());
   if(process.env.MINI_LOGIN_SCREENSHOTS){await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:process.env.MINI_LOGIN_SCREENSHOTS+'/login-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'x'+height+'.png'})}
  }
  for(const [w,h] of [[320,640],[390,844],[720,900],[840,380],[1440,900]])await geometry(w,h);
- const artwork=await p.request.get('https://localhost:18443/login-landscape.svg');assert.ok(artwork.ok());assert.match(artwork.headers()['content-type'],/^image\/svg\+xml/);assert.match(await artwork.text(),/<svg\b/);
+ const artwork=await p.request.get('https://localhost:18443/login-waterfront.webp');assert.ok(artwork.ok());assert.match(artwork.headers()['content-type'],/^image\/webp/);const bytes=await artwork.body();assert.equal(bytes.subarray(0,4).toString('ascii'),'RIFF');assert.equal(bytes.subarray(8,12).toString('ascii'),'WEBP');
+ const loaded=await p.evaluate(()=>new Promise((resolve,reject)=>{const a=new Image();a.onload=()=>resolve(a.naturalWidth>0&&a.naturalHeight>0);a.onerror=reject;a.src='/login-waterfront.webp'}));assert.equal(loaded,true);
+ // Simulated keyboard: narrow visual viewport, password remains focusable and submit reachable by scroll.
+ await p.setViewportSize({width:320,height:390});await password.focus();await password.scrollIntoViewIfNeeded();assert.equal(await password.evaluate(e=>document.activeElement===e),true);await b('Войти').scrollIntoViewIfNeeded();const submit=await b('Войти').boundingBox();assert.ok(submit.y>=-1&&submit.y+submit.height<=391);
+ await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await p.locator('.login-scene').evaluate(e=>getComputedStyle(e).animationName),'none');await p.emulateMedia({reducedMotion:'no-preference'});await p.setViewportSize({width:390,height:844});
  await login.fill('a');await password.fill('synthetic-preview-only');await b('Показать введённое').click();assert.equal(await password.getAttribute('type'),'text');assert.equal(await password.inputValue(),'synthetic-preview-only');assert.equal(await b('Скрыть введённое').getAttribute('aria-pressed'),'true');
  // Simulate the app going to the background on a Fold without relying on OS visibility APIs.
  await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});

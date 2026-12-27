@@ -4,12 +4,19 @@ class WebTests(TransactionTestCase):
  def test_shell_assets_and_actor(self):
     a,b,oa,ob=setup_org()
     c=Client()
-    for path in ("/","/server-ui.js","/manifest.webmanifest","/sw.js","/icon-192.png","/vendor/400Regular.woff","/login-brand.svg","/login-landscape.svg"):
+    for path in ("/","/server-ui.js","/manifest.webmanifest","/sw.js","/icon-192.png","/vendor/400Regular.woff","/login-brand.svg","/login-landscape.svg","/login-waterfront.webp"):
         r=c.get(path,secure=True)
         self.assertEqual(r.status_code,200)
         self.assertEqual(r["Cache-Control"],"private, no-store")
         self.assertIn("frame-ancestors 'none'",r["Content-Security-Policy"])
         r.close()
+    r=c.get("/login-waterfront.webp",secure=True)
+    self.assertEqual(r["Content-Type"],"image/webp")
+    raw=b"".join(r.streaming_content)
+    r.close()
+    self.assertEqual(raw[:4],b"RIFF")
+    self.assertEqual(raw[8:12],b"WEBP")
+    self.assertLess(len(raw),300_000)
     self.assertEqual(c.get("/ledger/models.py",secure=True).status_code,404)
     self.assertEqual(c.get("/api/v1/orgs/"+str(oa.id)+"/invoices",secure=True).status_code,401)
     c.force_login(a)
