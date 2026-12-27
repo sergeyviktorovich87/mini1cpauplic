@@ -585,7 +585,7 @@ function pick(){return choice("organization",[["","Выберите органи
 function chooseOrg(status=""){
  settingsMode=null;settingsOrigin=null;settingsReturnTab="home";workspaceView=false;workspaceChooserStatus=status;resetEditor();shellKey="";orgDemo=null;orgProfileReady=null;syncWorkspace();
  const select=pick();select.addEventListener("change",()=>{if(select.value)changeOrg(select.value,select)});
- const nodes=[el("img",{src:"/brand.svg",width:"48",height:"48",alt:""}),el("h1",{},"Счёт"),status?el("p",{class:"ws-status",role:"status"},status):null];
+ const nodes=[el("h1",{id:"org-chooser-heading"},"Выбор организации"),status?el("p",{class:"ws-status",role:"status"},status):null];
  if(workspacesEnabled()){
   const ws=currentWorkspace(),list=wsList(),account=choice("workspace",[["","Выберите рабочий аккаунт"],...list.map(w=>[w.id,w.name])],workspaceId||"");
   if(list.length)nodes.push(field("Рабочий аккаунт",account));
@@ -594,8 +594,10 @@ function chooseOrg(status=""){
   if(ws)nodes.push(text("Выберите организацию, чтобы начать работу."),field("Организация",select),workspaceOrganizations().length?null:text("Организаций пока нет."),canManageWorkspace(ws.id)?button("Создать организацию",()=>workspaceNavigation(()=>createWorkspaceOrg(ws.id)),true):null,canManageWorkspace(ws.id)?button("Сотрудники и приглашения",()=>workspaceNavigation(()=>workspaceMembers(ws.id))):null);
   if(platformAdmin())nodes.push(button("Управление платформой",()=>workspaceNavigation(platformScreen)));
  }else nodes.push(text("Выберите организацию, чтобы начать работу."),field("Организация",select));
- nodes.push(button("Биометрия",()=>run(securityScreen)),button("Выйти",()=>run(signout)));
- app.replaceChildren(el("section",{class:"panel loginbox mini-lists ws-chooser"},nodes))
+ nodes.push(el("button",{type:"button",class:"btn soft org-chooser-biometry",click:()=>run(securityScreen)},icon("fingerprint"),el("span",{},"Биометрия")),el("button",{type:"button",class:"btn soft org-chooser-signout",click:()=>run(signout)},"Выйти"));
+ const photo=el("aside",{class:"login-side","aria-hidden":"true"},el("div",{class:"login-brand-art"}));
+ const brand=el("div",{class:"login-brand"},el("strong",{},"Счёт"),el("span",{},"Мини 1С"));
+ app.replaceChildren(el("main",{class:"org-chooser-scene"},photo,brand,el("section",{class:"login-content","aria-labelledby":"org-chooser-heading"},el("div",{class:"login-card ws-chooser"},nodes))))
 }
 async function signout(actor=user?.actor){
  clear();app.hidden=false;app.replaceChildren(panel(text("Выход…")));
@@ -804,7 +806,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha22"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha23"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }

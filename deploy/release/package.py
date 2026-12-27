@@ -40,15 +40,15 @@ def read_tree(commit):
 def verify_version(files, version):
     if not VERSION.fullmatch(version): raise ValueError("invalid pilot version")
     required={"Dockerfile","compose.yaml","manage.py","requirements.txt","ledger/views.py","deploy/update-pilot.sh","web/sw.js"}
-    if version in ("0.1.1-alpha12","0.1.1-alpha13","0.1.1-alpha14","0.1.1-alpha15","0.1.1-alpha16","0.1.1-alpha17","0.1.1-alpha18","0.1.1-alpha19","0.1.1-alpha20","0.1.1-alpha21","0.1.1-alpha22"):required|={"web/realization-ui.js","web/realization-ui.css","scripts/combined_documents_rollback_guard.py"}
-    if version in ("0.1.1-alpha13","0.1.1-alpha14","0.1.1-alpha15","0.1.1-alpha16","0.1.1-alpha17","0.1.1-alpha18","0.1.1-alpha19","0.1.1-alpha20","0.1.1-alpha21","0.1.1-alpha22"):required|={"scripts/historical_vat_rollback_guard.py"}
-    if version in ("0.1.1-alpha14","0.1.1-alpha15","0.1.1-alpha16","0.1.1-alpha17","0.1.1-alpha18","0.1.1-alpha19","0.1.1-alpha20","0.1.1-alpha21","0.1.1-alpha22"):required|={"scripts/paper_rollback_guard.py","ledger/migrations/0021_realization_paper.py","ledger/realization_paper.py"}
+    if version in ("0.1.1-alpha12","0.1.1-alpha13","0.1.1-alpha14","0.1.1-alpha15","0.1.1-alpha16","0.1.1-alpha17","0.1.1-alpha18","0.1.1-alpha19","0.1.1-alpha20","0.1.1-alpha21","0.1.1-alpha22","0.1.1-alpha23"):required|={"web/realization-ui.js","web/realization-ui.css","scripts/combined_documents_rollback_guard.py"}
+    if version in ("0.1.1-alpha13","0.1.1-alpha14","0.1.1-alpha15","0.1.1-alpha16","0.1.1-alpha17","0.1.1-alpha18","0.1.1-alpha19","0.1.1-alpha20","0.1.1-alpha21","0.1.1-alpha22","0.1.1-alpha23"):required|={"scripts/historical_vat_rollback_guard.py"}
+    if version in ("0.1.1-alpha14","0.1.1-alpha15","0.1.1-alpha16","0.1.1-alpha17","0.1.1-alpha18","0.1.1-alpha19","0.1.1-alpha20","0.1.1-alpha21","0.1.1-alpha22","0.1.1-alpha23"):required|={"scripts/paper_rollback_guard.py","ledger/migrations/0021_realization_paper.py","ledger/realization_paper.py"}
     alpha_match = re.fullmatch(r"0\.1\.1-alpha([0-9]+)", version)
     if alpha_match and int(alpha_match[1]) >= 18:
         required |= {"deploy/release/notes.json", "deploy/auto-update/mini1c-update-request.service", "deploy/auto-update/mini1c-update-request.timer", "ledger/updates.py"}
     if alpha_match and int(alpha_match[1]) >= 19:
         required |= {"scripts/workspace_compatible_guard.py", "scripts/test_workspace_compatible_guard.py", "deploy/activate-workspaces.sh", "deploy/prepare-isolated-workspace-map.py", "scripts/test_release_rollout.sh"}
-    if version == "0.1.1-alpha22":required|={"web/login-waterfront.webp","scripts/test_public_asset_live.py"}
+    if version in ("0.1.1-alpha22","0.1.1-alpha23"):required|={"web/login-waterfront.webp","scripts/test_public_asset_live.py"}
     if not required<=files.keys(): raise ValueError(f"missing release members: {required-files.keys()}")
     if alpha_match and int(alpha_match[1]) >= 18:
         raw = files["deploy/release/notes.json"][0]

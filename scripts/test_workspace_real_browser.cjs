@@ -33,9 +33,11 @@ const OA="10101010-1010-4010-8010-101010101010",OC="30303030-3030-4030-8030-3030
   await sel(accountant,"workspace").selectOption(A);await sel(accountant,"organization").waitFor();
   assert.deepEqual(await sel(accountant,"organization").locator("option").evaluateAll(xs=>xs.map(x=>x.value)),["",OA]);assert.equal(await b(accountant,"Создать организацию").count(),0);
   await sel(accountant,"workspace").selectOption(C);assert.deepEqual(await sel(accountant,"organization").locator("option").evaluateAll(xs=>xs.map(x=>x.value)),["",OC]);await layout(accountant);
+  for(const width of [320,390,720,1440]){await accountant.setViewportSize({width,height:900});await layout(accountant);assert.equal(await b(accountant,"Создать организацию").count(),0);assert.equal(await b(accountant,"Управление платформой").count(),0);}
+  await accountant.setViewportSize({width:320,height:780});
   // Platform admin has no financial organization. Mint a link to a new independent owner.
   const platform=await newPage();monitor(platform);await login(platform,"platform","synthetic-P1-strong");
-  assert.equal(await sel(platform,"organization").count(),0);await denied(platform,OA);await b(platform,"Управление платформой").click();
+  assert.equal(await sel(platform,"organization").count(),0);await layout(platform);await denied(platform,OA);await b(platform,"Управление платформой").click();
   await h(platform,"Управление платформой").waitFor();await b(platform,"Приглашения владельцев").waitFor();
   assert.equal(await platform.getByText("A2",{exact:true}).count(),0);
   await b(platform,"Приглашения владельцев").click();await b(platform,"Пригласить владельца").waitFor();await b(platform,"Пригласить владельца").click();const ownerLink=await link(platform);
@@ -43,7 +45,7 @@ const OA="10101010-1010-4010-8010-101010101010",OC="30303030-3030-4030-8030-3030
   const owner=await newPage();monitor(owner);await owner.goto(ownerLink);await h(owner,"Приглашение владельца").waitFor();assert.equal(await owner.evaluate(()=>location.hash),"");
   await owner.getByLabel("Логин",{exact:true}).fill("new-tenant-owner");await owner.getByLabel("Пароль",{exact:true}).fill("Synthet1c-Owner-password-992!");
   await owner.getByLabel("Название рабочего аккаунта",{exact:true}).fill("Независимый аккаунт #3");await b(owner,"Создать аккаунт").click();await b(owner,"Создать организацию").waitFor();
-  assert.equal(await b(owner,"Управление платформой").count(),0);await denied(owner,OA);
+  assert.equal(await b(owner,"Управление платформой").count(),0);await layout(owner);await denied(owner,OA);
   for(const name of ["Рабочая организация один","Рабочая организация два"]){
    if(name==="Рабочая организация один")await b(owner,"Создать организацию").click();else await menu(owner,"Создать организацию");await h(owner,"Новая организация").waitFor();await owner.getByLabel("Название организации",{exact:true}).fill(name);
    await b(owner,"Создать организацию").click();await h(owner,"Реквизиты").waitFor();await stable(owner);
@@ -86,7 +88,7 @@ const OA="10101010-1010-4010-8010-101010101010",OC="30303030-3030-4030-8030-3030
   assert.equal(await platform.getByText("Рабочая организация один",{exact:true}).count(),0);await denied(platform,first);
   platform.once("dialog",d=>d.accept());await newWs.getByRole("button",{name:"Отключить",exact:true}).click();await newWs.getByRole("button",{name:"Включить",exact:true}).waitFor();
   assert.equal((await session(staff)).organizations.length,0);await denied(staff,first);await staff.reload();
-  await staff.getByText("Рабочий аккаунт не назначен. Для доступа нужна ссылка-приглашение.",{exact:true}).waitFor();
+  await staff.getByText("Рабочий аккаунт не назначен. Для доступа нужна ссылка-приглашение.",{exact:true}).waitFor();await layout(staff);
   // Other existing workspaces unaffected.
   assert.equal((await session(accountant)).organizations.length,2);
   assert.deepEqual(errors,[]);

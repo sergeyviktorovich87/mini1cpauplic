@@ -5,25 +5,20 @@ import hashlib, json, os, pathlib, re, sys, tempfile, uuid
 from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 APP=pathlib.Path('/opt/mini1c')
-OLD='0.1.1-alpha21'
-TARGET='0.1.1-alpha22'
-OLD_COMMIT='5e4219f95256b8b4745736efd2bf0593afe7a63d'
-OLD_RUNTIME='d933e7925a0ece7c3fec2d8e785d9ab7a57e117410496bd93d3411ecd95309dd'
+OLD='0.1.1-alpha22'
+TARGET='0.1.1-alpha23'
+OLD_COMMIT='cea67e332222e869f44f035e22525b68958b7b8a'
+OLD_RUNTIME='cde61dd5c6c49b7cd7a0e3aa44d9f2a5d77a9d93d196f53ed2a502f47c48291e'
 BUNDLE=b'SYNTHETIC_ATTESTATION_BOUNDARY_NOT_SIGSTORE'
 assert os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
 assert (APP/'.rollout-fixture').read_text().strip()==os.environ['GITHUB_RUN_ID']+':'+os.environ['GITHUB_RUN_ATTEMPT']
 archive,commit,scratch=pathlib.Path(sys.argv[1]),sys.argv[2],pathlib.Path(sys.argv[3])
 assert re.fullmatch(r'[0-9a-f]{40}',commit) and commit!=OLD_COMMIT
 sys.dont_write_bytecode=True
-# The alpha21 installed application retains its immutable reviewed source. The
-# user repaired the separate root-host updater before applying it. Model that
-# exact host code byte-for-byte, not an unreviewed newer updater and not the
-# still-unpatched copy inside alpha21's application archive.
-OLD_UPDATER='4eda4d7bb684f46aa5057783d6b2e1100b86dc50d56306c2c7ef4ee5ae881bd8'
-FIXED_UPDATER='fb8004881f3be90007af8d2ebe2f79f58a9d3e37de5cb3c4429af1634edae2f8'
-assert hashlib.sha256((APP/'releases'/OLD/'deploy/auto-update/updater.py').read_bytes()).hexdigest()==OLD_UPDATER
-assert hashlib.sha256((ROOT/'deploy/auto-update/updater.py').read_bytes()).hexdigest()==FIXED_UPDATER
-sys.path.insert(0,str(ROOT/'deploy/auto-update'))
+# Exact alpha22 installed reviewed host source; candidate transport only mocked.
+old_host=APP/'releases'/OLD/'deploy/auto-update/updater.py'
+assert hashlib.sha256(old_host.read_bytes()).hexdigest()=='fb8004881f3be90007af8d2ebe2f79f58a9d3e37de5cb3c4429af1634edae2f8'
+sys.path.insert(0,str(old_host.parent))
 import updater as u
 assert archive.name==u.release_names(TARGET,True)[0] and u.installed(APP)==OLD and u.local_health(APP,OLD)
 old_manifest=u.installed_manifest(APP,OLD)
