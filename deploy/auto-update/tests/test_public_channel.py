@@ -25,6 +25,46 @@ class PublicFeed(FixtureAPI):
         return self.commit
     def verify_repo(self):pass
 
+class PublicAssetNameTests(unittest.TestCase):
+    def test_exact_published_alpha_asset_names_and_pinned_url(self):
+        # The production downloader must accept the real alpha suffix, not
+        # only a fixture API whose asset() method replaces network fetching.
+        api=u.PublicGitHub()
+        version="0.1.1-alpha21"
+        names=("Mini-1C-v0.1.1-alpha21-pilot.zip",
+               "Mini-1C-v0.1.1-alpha21-pilot.zip.sha256",
+               "Mini-1C-v0.1.1-alpha21-pilot.zip.intoto.jsonl")
+        with patch.object(u,"public_download",return_value=b"x") as download:
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertEqual(api.asset({"name":name,"size":1},1),b"x")
+                    download.assert_called_with("https://github.com/"+u.PUBLIC_REPO+"/releases/download/v"+version+"/"+name,1)
+            self.assertEqual(download.call_count,3)
+
+    def test_noncanonical_names_and_invalid_sizes_never_download(self):
+        api=u.PublicGitHub()
+        name="Mini-1C-v0.1.1-alpha21-pilot.zip"
+        invalid=(name+".sig",name+"/../../etc/passwd","../"+name,name+"?x=y",name+"\n",
+                 "Mini-1C-v0.1.1-alpha21/../-pilot.zip",
+                 "Mini-1C-v00.1.1-alpha21-pilot.zip","Mini-1C-v0.1.1-alpha021-pilot.zip",
+                 "Mini-1C-v0.1.1-alpha0-pilot.zip","Mini-1C-v0.1.1-alpha1234567-pilot.zip",
+                 "Mini-1C-v0.1.1-alpha-21-pilot.zip","Mini-1C-v0.1.1-alpha\u0662\u0661-pilot.zip",
+                 name+".intoto.jsonl.gz")
+        with patch.object(u,"public_download") as download:
+            for bad in invalid:
+                with self.subTest(name=bad):
+                    with self.assertRaises(u.UpdateError):api.asset({"name":bad,"size":1},1)
+            for size in (0,2):
+                with self.subTest(size=size):
+                    with self.assertRaisesRegex(u.UpdateError,"ASSET_SIZE_LIMIT"):api.asset({"name":name,"size":size},1)
+            download.assert_not_called()
+
+    def test_incomplete_asset_download_is_rejected(self):
+        api=u.PublicGitHub()
+        with patch.object(u,"public_download",return_value=b"x"):
+            with self.assertRaisesRegex(u.UpdateError,"ASSET_SIZE_MISMATCH"):
+                api.asset({"name":"Mini-1C-v0.1.1-alpha21-pilot.zip","size":2},2)
+
 class PublicTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name)

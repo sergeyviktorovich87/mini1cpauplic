@@ -148,7 +148,7 @@ class PublicGitHub(GitHub):
         # Unauthenticated REST release asset API may return JSON metadata, not
         # bytes; use our fixed browser download URL, never a supplied URL.
         name=info["name"]
-        require(re.fullmatch(r"Mini-1C-v[0-9a-z.]+-pilot\.zip(?:\.sha256|\.intoto\.jsonl)?",name) is not None,"PUBLIC_ASSET_NAME")
+        require(re.fullmatch(r"Mini-1C-v"+VERSION.pattern+r"-pilot\.zip(?:\.sha256|\.intoto\.jsonl)?",name) is not None,"PUBLIC_ASSET_NAME")
         v=name.split("-pilot.zip",1)[0].removeprefix("Mini-1C-v");version_key(v)
         require(name in release_names(v,True) and 0<info["size"]<=limit,"ASSET_SIZE_LIMIT")
         raw=public_download("https://github.com/"+PUBLIC_REPO+"/releases/download/v"+v+"/"+name,limit)

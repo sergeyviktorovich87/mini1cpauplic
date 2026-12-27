@@ -573,11 +573,11 @@ function login(){
   await api("login","POST",{username:f.get("username"),password:secret},null,null);if(await session())await entryScreen()
  },"Войти");
  const bio=supportsBiometry()?el("div",{class:"login-bio"},el("button",{type:"button",class:"btn soft login-biometry",click:()=>{setLoginPasswordVisibility(password,show,false);run(biometricLogin)}},icon("fingerprint"),el("span",{},"Войти по биометрии"))):null;
- const brand=el("aside",{class:"login-side"},el("div",{class:"login-brand"},el("img",{src:"/brand.svg",width:"44",height:"44",alt:""}),el("div",{},el("strong",{},"Счёт"),el("span",{},"Мини 1С"))),el("div",{class:"login-brand-art","aria-hidden":"true"}),el("p",{class:"login-brand-caption"},"Мини 1С · Рабочий аккаунт"));
+ const photo=el("aside",{class:"login-side","aria-hidden":"true"},el("div",{class:"login-brand-art"}));
+ const brand=el("div",{class:"login-brand"},el("strong",{},"Счёт"),el("span",{},"Мини 1С"));
  const info=el("p",{class:"login-meta"},icon("shield"),el("span",{},"Вход в личный рабочий аккаунт"));
- app.replaceChildren(el("main",{class:"login-scene"},brand,el("section",{class:"login-content","aria-labelledby":"login-heading"},el("div",{class:"login-card"},
- el("p",{class:"login-kicker"},"Рабочий аккаунт"),el("h1",{id:"login-heading"},"Вход в систему"),el("p",{class:"login-subtitle"},"Введите логин и пароль, чтобы продолжить."),
- invitationToken?text("Войдите, чтобы принять приглашение."):null,credentials,bio,info,invitationToken?el("div",{class:"login-invite"},button("К приглашению",()=>run(invitationScreen)),button("Отказаться от приглашения",leaveInvitation)):null))));
+ app.replaceChildren(el("main",{class:"login-scene"},photo,brand,el("section",{class:"login-content","aria-labelledby":"login-heading"},el("div",{class:"login-card"},
+ el("h1",{id:"login-heading"},"Вход в систему"),invitationToken?text("Войдите, чтобы принять приглашение."):null,credentials,bio,info,invitationToken?el("div",{class:"login-invite"},button("К приглашению",()=>run(invitationScreen)),button("Отказаться от приглашения",leaveInvitation)):null))));
  document.querySelector('meta[name="theme-color"]')?.setAttribute("content","#111a32");
 }
 
@@ -804,7 +804,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha21"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha22"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
