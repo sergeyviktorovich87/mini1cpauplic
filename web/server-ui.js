@@ -240,7 +240,7 @@ function apOpenVerified(){
  controls.append(
   group("Тема",el("div",{class:"appearance-options"},option("theme","light","Светлая"),option("theme","dark","Тёмная"),option("theme","system","Системная"))),
   group("Цвет акцента",el("div",{class:"appearance-swatches"},Object.entries(colorNames).map(([v,l])=>option("accent",v,l,"appearance-swatch",{"data-swatch":v,title:l})))),
-  group("Фон",el("div",{},el("div",{class:"appearance-backgrounds"},option("background","mountains","Горы","appearance-bg-option",{"data-bg":"mountains"}),option("background","plain","Без фона","appearance-bg-option",{"data-bg":"plain"}),option("background","photo","Своё фото","appearance-bg-option",{"data-bg":"photo"})),hint,el("div",{class:"appearance-photo-actions"},replacePhoto,removePhoto),file)),
+  group("Фон",el("div",{},el("div",{class:"appearance-backgrounds"},option("background","mountains","Набережная","appearance-bg-option",{"data-bg":"mountains"}),option("background","plain","Без фона","appearance-bg-option",{"data-bg":"plain"}),option("background","photo","Своё фото","appearance-bg-option",{"data-bg":"photo"})),hint,el("div",{class:"appearance-photo-actions"},replacePhoto,removePhoto),file)),
   range("opacity","Непрозрачность панелей",85,100),range("size","Размер текста",85,125),
   group("Плотность",el("div",{class:"appearance-options"},option("density","normal","Обычная"),option("density","compact","Компактная"))));
  layout.append(controls,preview);
@@ -806,7 +806,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha24"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha25"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -815,12 +815,11 @@ function sideContents(drawer=false){
  const active=!!settingsMode;
  return [
   el("div",{class:"side-scroll"},
-   el("div",{class:"side-brand"},el("img",{src:"/brand.svg",alt:"",width:"40",height:"40"}),el("div",{class:"side-brand-copy"},el("strong",{},"Мини-1С"),el("span",{},"Счёт")),drawer?icoButton("Закрыть меню","close",()=>closeDrawer()):null),
-   el("div",{class:"side-landscape","aria-hidden":"true"}),
+   el("div",{class:"side-brand"},el("img",{src:"/brand.svg",alt:"",width:"40",height:"40"}),el("div",{class:"side-brand-copy"},el("strong",{},"Мини-1С")),drawer?icoButton("Закрыть меню","close",()=>closeDrawer()):null),
    el("div",{class:"org-picker"},workspacesEnabled()&&currentWorkspace()?text(currentWorkspace().name):null,field("Организация",select)),
-   el("nav",{"aria-label":"Документы"},NAV.map(n=>navLink(...n)))),
+   el("nav",{"aria-label":"Документы"},NAV.map((n,i)=>i===4?[el("div",{class:"side-nav-divider","aria-hidden":"true"}),navLink(...n)]:navLink(...n)))),
   el("div",{class:"side-fixed"},el("button",{type:"button",class:"navlink settings-entry"+(active?" on":""),"aria-current":active?"page":null,click:settingsNavigation},icon("gear"),el("span",{},"Настройки"),icon("right")),
-   el("div",{class:"side-bottom"},el("div",{class:"role-mark"},icon("people"),el("div",{},el("b",{},ROLE[org?.role]||"Пользователь"),el("span",{},"Текущий аккаунт")))))
+   el("div",{class:"side-bottom"},el("div",{class:"role-mark"},icon("people"),el("div",{},el("b",{},ROLE[org?.role]||"Пользователь"),el("span",{},"Мой аккаунт")))))
  ]
 }
 function showDrawer(){if(!navigationAllowed()||drawerNode?.open)return;drawerNode=modal("Меню",el("div",{class:"drawer-inner"},sideContents(true)),{drawer:true})}
@@ -926,7 +925,7 @@ function render(){
  if(tab==="realizations"){renderRealizations(content,data);return}
  if(tab==="home"){
   const action=newInvoiceAction();
-  content.replaceChildren(...[el("div",{class:"work-panorama","aria-hidden":"true"}),header("Главная",monthLabel(month),action),readinessWarning(),homeMonth(),cardSummary(data),el("div",{class:"section-head"},el("h2",{},"Последние счета"),linkButton("Все счета",()=>goto("invoices"),"right")),invoiceRows(data)].filter(Boolean));return
+  content.replaceChildren(...[header("Главная","За выбранный месяц",action),readinessWarning(),homeMonth(),cardSummary(data),el("div",{class:"section-head"},el("h2",{},"Последние счета"),linkButton("Все счета",()=>goto("invoices"),"right")),invoiceRows(data)].filter(Boolean));return
  }
  const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():canWrite()&&tab!=="profile"&&tab!=="statement-documents"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
  content.replaceChildren(header(head,["invoices","drafts"].includes(tab)?documentCount(data.count)+" · "+monthLabel(month):"",action));
