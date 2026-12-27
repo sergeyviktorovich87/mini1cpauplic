@@ -4,7 +4,7 @@ set -euo pipefail
 # operational package from another repository. An independent deployment
 # bridge is verified separately before the owner marks this source reviewed.
 if [[ "$VERSION" == 0.1.1-alpha20 ]]; then
-  [[ "$BASELINE_ALLOWED" == 1 && -z "$PREVIOUS_SHA" && -z "$PREVIOUS_VERSION" ]]
+  [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$BASELINE_ALLOWED" == 1 && -z "$PREVIOUS_SHA" && -z "$PREVIOUS_VERSION" ]]
   echo MINI_PUBLIC_ALPHA20_REVIEWED_BASELINE
   exit 0
 fi

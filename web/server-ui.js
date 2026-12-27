@@ -783,12 +783,12 @@ async function updatesScreen(){
   const check=button("Проверить",()=>act("check")),apply=button("Обновить",()=>act("apply"),true);
   check.disabled=p.can_check!==true;apply.disabled=p.can_apply!==true;
   const state=p.pending===true?"Запрос принят":(UPDATE_LABELS[p.state]||"Состояние недоступно");
-  card.replaceChildren(el("h2",{class:"update-state"},state),value("Текущая версия",p.current_version||"—"),value("Доступная версия",p.state==="available"&&p.stale!==true?p.available||"—":"—"),value("Последняя проверка",when),value("Автоматически",p.auto_enabled===true?"03:00 · Якутск":p.configured===true?"Отключено":"Не подключено"),
-    p.state==="unconfigured"?text("Необходима однократная настройка доверенного ключа выпуска на сервере."):null,
+  card.replaceChildren(...[el("h2",{class:"update-state"},state),value("Текущая версия",p.current_version||"—"),value("Доступная версия",p.state==="available"&&p.stale!==true?p.available||"—":"—"),value("Последняя проверка",when),value("Автоматически",p.auto_enabled===true?"03:00 · Якутск":p.configured===true?"Отключено":"Не подключено"),
+    p.state==="unconfigured"?text("Нужно один раз подключить проверяемый публичный канал обновлений на сервере."):null,
     p.state==="held"?text("Проверьте причину остановки на сервере. Автоустановка не пропускает выпуски."):null,
     p.stale===true&&p.state==="available"?text("Проверка устарела. Сначала проверьте выпуск снова."):null,
     p.state==="available"&&p.stale!==true?el("div",{class:"update-changes"},el("h3",{},"Что нового"),Array.isArray(p.changes)&&p.changes.length?el("ul",{},p.changes.map(x=>el("li",{},x))):text("Список изменений недоступен.")):null,
-    el("div",{class:"update-actions"},check,apply),button("Обновить статус",()=>{attempts=0;run(refresh)}));
+    el("div",{class:"update-actions"},check,apply),button("Обновить статус",()=>{attempts=0;run(refresh)})].filter(node=>node!==null));
   if(timer)clearTimeout(timer);
   if((p.pending===true||["checking","applying"].includes(p.state))&&attempts++<20)timer=setTimeout(()=>{if(updatesCurrent(scope)&&!busy)run(refresh,false)},3000);
  };
@@ -804,7 +804,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha20"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha21"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }

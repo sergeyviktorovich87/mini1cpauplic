@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updater settings alpha19 -> alpha20, no schema change; workspace-compatible exact graph.
+# Update screen alpha20 -> alpha21, no schema change; workspace-compatible exact graph.
 # Never touch Caddy, other services, or restore over live Mini1C data.
 set -Eeuo pipefail
 umask 077
@@ -8,23 +8,15 @@ source_dir=$(cd "$(dirname "$0")/.." && pwd)
 cd /opt/mini1c
 exec 9>/run/lock/mini1c-deploy.lock
 flock -n 9 || { echo 'Mini1C task already running'; exit 1; }
-target=0.1.1-alpha20
+target=0.1.1-alpha21
 new=mini1c:$target
 [[ -f .env && ! -L .env && -f mini.env && ! -L mini.env ]] || exit 1
 old=$(sed -n 's/^MINI_IMAGE=//p' .env)
-case "$old" in mini1c:0.1.1-alpha19|"$new") ;; *) echo 'Unexpected previous image'; exit 1;; esac
+case "$old" in mini1c:0.1.1-alpha20|"$new") ;; *) echo 'Unexpected previous image'; exit 1;; esac
 old_version=${old#mini1c:}
-# The first clean public bridge needs an explicitly reviewed installed-runtime
-# digest; never infer or trust the observed local label as the expected value.
-expected_predecessor=
-if [[ $# != 0 ]]; then
- [[ $# == 2 && "$1" == --expected-predecessor-runtime-manifest && "$2" =~ ^[a-f0-9]{64}$ ]] || { echo MINI_BRIDGE_INVALID_PREDECESSOR_PIN; exit 1; }
- expected_predecessor=$2
-fi
-if [[ "$old" != "$new" && -z "$expected_predecessor" ]];then
- echo MINI_BRIDGE_PREDECESSOR_PIN_REQUIRED
- exit 1
-fi
+# Exact attested predecessor on the public channel. No migration or operator pin.
+expected_predecessor=f15543c5d6c719aa15ef22bc1d93467f73f81080d8ebd16b7af42c4ade9cd714
+[[ $# == 0 ]] || { echo MINI_UNEXPECTED_INSTALLER_ARGUMENT; exit 1; }
 base=$(sed -n 's/^MINI_BASE_IMAGE=//p' .env)
 [[ "$base" =~ ^python@sha256:[a-f0-9]{64}$ ]] || exit 1
 [[ -d state && ! -L state && -f state/mini.sqlite3 && ! -L state/mini.sqlite3 ]] || exit 1
@@ -41,7 +33,7 @@ live_ok() {
 old_id=$(image_id "$old")
 [[ "$old_id" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
 if [[ "$old" != "$new" ]];then
- [[ "$(docker image inspect -f '{{index .Config.Labels "org.mini1c.release-manifest"}}' "$old")" == "$expected_predecessor" && "$(docker image inspect -f '{{index .Config.Labels "org.mini1c.base-image"}}' "$old")" == "$base" ]] || { echo MINI_ALPHA19_IMAGE_IDENTITY_NOT_CONFIRMED;exit 1; }
+ [[ "$(docker image inspect -f '{{index .Config.Labels "org.mini1c.release-manifest"}}' "$old")" == "$expected_predecessor" && "$(docker image inspect -f '{{index .Config.Labels "org.mini1c.base-image"}}' "$old")" == "$base" ]] || { echo MINI_ALPHA20_IMAGE_IDENTITY_NOT_CONFIRMED;exit 1; }
 fi
 (cd "$source_dir"; sha256sum --strict -c MANIFEST.sha256 >/dev/null)
 manifest=$(sha256sum "$source_dir/MANIFEST.sha256"|awk '{print $1}')
@@ -109,7 +101,7 @@ else:
  (tmp/"MANIFEST.sha256").write_bytes(manifest)
  verify(tmp,True);normalize(tmp);verify(tmp,True);os.rename(tmp,dst)
 PY2
-# Exact alpha19 is workspace-aware. Preserve the configured mode and
+# Exact alpha20 is workspace-aware. Preserve the configured mode and
 # reject incompatible/mixed state; never activate or deactivate via update.
 workspace_mode=0
 if grep -Fq MINI_WORKSPACES_ENABLED mini.env;then
@@ -158,14 +150,14 @@ stop_for_guard() {
  [[ -z "$remaining" ]] && state_writers_stopped
 }
 if [[ "$old" != "$new" ]];then
- # Both alpha19 and alpha20 support reserved paper forms. Require exact existing schema.
+ # Both alpha20 and alpha21 support reserved paper forms. Require exact existing schema.
  if ! paper_guard "$PWD/state" mini.sqlite3;then
   echo 'MINI_PAPER_STATE_UNCONFIRMED: состояние БД не подтверждено; сохраните state и backups.'
   exit 1
  fi
  if ! workspace_guard "$PWD/state" mini.sqlite3;then
   echo MINI_WORKSPACE_STATE_UNCONFIRMED
-  # The existing alpha19 is workspace-aware. Do not stop a safe running application.
+  # The existing alpha20 is workspace-aware. Do not stop a safe running application.
   exit 1
  fi
 
@@ -256,7 +248,7 @@ cleanup() {
    elif [[ -z "$stopped_workspace" ]] || [[ "$(workspace_snapshot "$PWD/state" mini.sqlite3)" != "$stopped_workspace" ]];then
      echo 'MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED: verified stopped snapshot missing or graph changed; preserve state/backups and remain stopped.'
    elif ! paper_guard "$PWD/state" mini.sqlite3;then
-     echo 'MINI_ROLLBACK_DENIED_PAPER_STATE: неподтверждённая схема alpha19; откат запрещён. Сохраните state и backups; требуется восстановление проверенной alpha19.'
+     echo 'MINI_ROLLBACK_DENIED_PAPER_STATE: неподтверждённая схема alpha20; откат запрещён. Сохраните state и backups; требуется восстановление проверенной alpha20.'
    elif ! backup_ready && ! durable_backup;then
      echo 'MINI_ROLLBACK_DENIED_BACKUP: durable backup unverified; preserve state/backups and remain stopped.'
    else
@@ -286,7 +278,7 @@ migration_list() {
 trial_env=(-e MINI_WORKSPACES_ENABLED=$workspace_mode -e MINI_DB=/trial/mini.sqlite3 -e MINI_HOST=localhost -e MINI_SECRET_KEY=synthetic-restore-check-only-secret-0123456789-abcdefghijk-lmnop)
 before=$(migration_list "$old_id" "$trial" mini.sqlite3)
 trial_workspace=$(workspace_snapshot "$trial" mini.sqlite3)
-# Require exact alpha19 schema, including any existing prepared paper documents.
+# Require exact alpha20 schema, including any existing prepared paper documents.
 workspace_guard "$trial" mini.sqlite3
 paper_guard "$trial" mini.sqlite3
 plan_code="from django.db import connection; from django.db.migrations.executor import MigrationExecutor; x=MigrationExecutor(connection); p=x.migration_plan(x.loader.graph.leaf_nodes()); assert not p,p; print('MINI_ALLOWED_MIGRATION_PLAN',[])"

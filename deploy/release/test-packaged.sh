@@ -33,6 +33,7 @@ node scripts/test_appearance_state.cjs
 node scripts/test_passkey_ui.cjs
 node scripts/test_catalog_picker_ui.cjs
 node scripts/test_workspace_ui.cjs
+node scripts/test_updates_ui.cjs
 python scripts/test_workspace_rollback_guard.py
 python scripts/test_workspace_compatible_guard.py
 python scripts/test_public_demo_fixture.py
