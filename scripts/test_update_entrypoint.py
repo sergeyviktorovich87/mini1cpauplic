@@ -15,7 +15,7 @@ if a[0]=='image':
  if '-f' in a:
   f=a[a.index('-f')+1]
   if '.Id' in f:out(s['images'][t])
-  elif 'release-manifest' in f:out((s.get('old_manifest',s['expected_manifest']) if t.endswith('alpha24') else s.get('manifest','')))
+  elif 'release-manifest' in f:out((s.get('old_manifest',s['expected_manifest']) if t.endswith('alpha25') else s.get('manifest','')))
   elif 'base-image' in f:out(s.get('base','python@sha256:'+'a'*64))
 elif a[0]=='inspect':
  f=a[a.index('-f')+1]
@@ -44,7 +44,7 @@ elif a[0]=='compose':
   assert 'WORKSPACES_ENABLED' in a[-1];out('OK')
  elif cmd=='up':
   tag=pathlib.Path('.env').read_text().split('MINI_IMAGE=')[1].splitlines()[0]
-  if (s.get('failup') or s.get('mapped_on_fail') or s.get('document_on_fail') or s.get('graph_on_fail')) and tag.endswith('alpha25'):
+  if (s.get('failup') or s.get('mapped_on_fail') or s.get('document_on_fail') or s.get('graph_on_fail')) and tag.endswith('alpha26'):
    if s.get('mapped_on_fail'):s['mapped']=True
    if s.get('graph_on_fail'):s['graph']='changed'
    if s.get('document_on_fail'):s['documents']=True;s['document_on_fail']=False
@@ -90,7 +90,7 @@ elif a[0]=='run':
  else: out('MOCK smoke/check passed')
 else:die('unexpected '+repr(a))
 '''
-for scenario,old_tag,migrated,fail in [('normal', 'mini1c:0.1.1-alpha24', True, None), ('active-normal', 'mini1c:0.1.1-alpha24', True, None), ('active-backup-retry', 'mini1c:0.1.1-alpha24', True, 'failbackup'), ('active-rollback-retry', 'mini1c:0.1.1-alpha24', True, 'failup'), ('active-graph-change', 'mini1c:0.1.1-alpha24', True, 'graph_on_fail'), ('build-retry', 'mini1c:0.1.1-alpha24', True, 'failbuild'), ('backup-retry', 'mini1c:0.1.1-alpha24', True, 'failbackup'), ('rollback-retry', 'mini1c:0.1.1-alpha24', True, 'failup'), ('mapped-before', 'mini1c:0.1.1-alpha24', True, 'mapped'), ('mapped-before-unhealthy', 'mini1c:0.1.1-alpha24', True, 'mapped_unhealthy'), ('mapped-during-failed-start', 'mini1c:0.1.1-alpha24', True, 'mapped_on_fail'), ('hidden-migrations', 'mini1c:0.1.1-alpha24', True, 'hidden'), ('wrong-migration-name', 'mini1c:0.1.1-alpha24', True, 'wrongname'), ('wrong-predecessor', 'mini1c:0.1.1-alpha23', True, 'wrong_predecessor'), ('document-during-failed-start', 'mini1c:0.1.1-alpha24', True, 'document_on_fail'), ('document-before', 'mini1c:0.1.1-alpha24', True, 'documents'), ('malformed-before', 'mini1c:0.1.1-alpha24', True, 'malformed'), ('missing-schema', 'mini1c:0.1.1-alpha24', False, 'missing_schema'), ('wrong-old-manifest', 'mini1c:0.1.1-alpha24', True, 'wrong_manifest'), ('extra-writer', 'mini1c:0.1.1-alpha24', True, 'extra_writer')]:
+for scenario,old_tag,migrated,fail in [('normal', 'mini1c:0.1.1-alpha25', True, None), ('active-normal', 'mini1c:0.1.1-alpha25', True, None), ('active-backup-retry', 'mini1c:0.1.1-alpha25', True, 'failbackup'), ('active-rollback-retry', 'mini1c:0.1.1-alpha25', True, 'failup'), ('active-graph-change', 'mini1c:0.1.1-alpha25', True, 'graph_on_fail'), ('build-retry', 'mini1c:0.1.1-alpha25', True, 'failbuild'), ('backup-retry', 'mini1c:0.1.1-alpha25', True, 'failbackup'), ('rollback-retry', 'mini1c:0.1.1-alpha25', True, 'failup'), ('mapped-before', 'mini1c:0.1.1-alpha25', True, 'mapped'), ('mapped-before-unhealthy', 'mini1c:0.1.1-alpha25', True, 'mapped_unhealthy'), ('mapped-during-failed-start', 'mini1c:0.1.1-alpha25', True, 'mapped_on_fail'), ('hidden-migrations', 'mini1c:0.1.1-alpha25', True, 'hidden'), ('wrong-migration-name', 'mini1c:0.1.1-alpha25', True, 'wrongname'), ('wrong-predecessor', 'mini1c:0.1.1-alpha24', True, 'wrong_predecessor'), ('document-during-failed-start', 'mini1c:0.1.1-alpha25', True, 'document_on_fail'), ('document-before', 'mini1c:0.1.1-alpha25', True, 'documents'), ('malformed-before', 'mini1c:0.1.1-alpha25', True, 'malformed'), ('missing-schema', 'mini1c:0.1.1-alpha25', False, 'missing_schema'), ('wrong-old-manifest', 'mini1c:0.1.1-alpha25', True, 'wrong_manifest'), ('extra-writer', 'mini1c:0.1.1-alpha25', True, 'extra_writer')]:
  with tempfile.TemporaryDirectory() as d:
   p=pathlib.Path(d);live=p/'live';live.mkdir();(live/'state').mkdir();(live/'state/mini.sqlite3').touch()
   (live/'.env').write_text('MINI_IMAGE='+old_tag+'\nMINI_BASE_IMAGE=python@sha256:'+'a'*64+'\n')
@@ -101,7 +101,7 @@ for scenario,old_tag,migrated,fail in [('normal', 'mini1c:0.1.1-alpha24', True, 
   (previous/'ledger/migrations/0015.py').write_text('# synthetic migration source')
   manifest=hashlib.sha256((previous/'ledger/migrations/0015.py').read_bytes()).hexdigest()+'  ledger/migrations/0015.py\n'
   (previous/'MANIFEST.sha256').write_text(manifest);old_pin=hashlib.sha256(manifest.encode()).hexdigest()
-  script=(base/'deploy/update-pilot.sh').read_text().replace('expected_predecessor=550a349ad8b4b76685a48b0d4efcef9552a93819d676f6239cfc74172a67c2d6','expected_predecessor='+old_pin).replace('cd /opt/mini1c','cd '+str(live)).replace('/run/lock/mini1c-deploy.lock',str(p/'lock'))
+  script=(base/'deploy/update-pilot.sh').read_text().replace('expected_predecessor=010a5bab6e51c68af4c2fde7d12f18629caa99463e7b26cb5523aad3fe846e07','expected_predecessor='+old_pin).replace('cd /opt/mini1c','cd '+str(live)).replace('/run/lock/mini1c-deploy.lock',str(p/'lock'))
   (payload/'deploy/update-pilot.sh').write_text(script)
   import hashlib
   (payload/'ledger/migrations').mkdir(parents=True)
@@ -171,7 +171,7 @@ for scenario,old_tag,migrated,fail in [('normal', 'mini1c:0.1.1-alpha24', True, 
   if fail in ('hidden','wrongname'):
    assert r.returncode!=0 and 'MINI_CANDIDATE_MIGRATIONS_NOT_VISIBLE' in r.stderr,(scenario,r.stdout,r.stderr)
    saved=json.loads(state.read_text())
-   assert saved['running']==old_tag and 'trial' not in saved and saved['images']['mini1c:0.1.1-alpha25']==id2
+   assert saved['running']==old_tag and 'trial' not in saved and saved['images']['mini1c:0.1.1-alpha26']==id2
    print('MOCK_NEGATIVE_ENTRYPOINT_OK',scenario)
    continue
   if fail and fail!='documents':
@@ -181,10 +181,10 @@ for scenario,old_tag,migrated,fail in [('normal', 'mini1c:0.1.1-alpha24', True, 
   assert r.returncode==0,(scenario,r.stdout,r.stderr)
   assert json.loads(state.read_text())['migrations']==migrations
   if fail in ('documents','document_on_fail'):assert json.loads(state.read_text())['documents']
-  assert 'MINI_UPDATE_0.1.1-alpha25_OK' in r.stdout,(scenario,r.stdout)
-  assert (live/'.env').read_text().splitlines()[0]=='MINI_IMAGE=mini1c:0.1.1-alpha25'
+  assert 'MINI_UPDATE_0.1.1-alpha26_OK' in r.stdout,(scenario,r.stdout)
+  assert (live/'.env').read_text().splitlines()[0]=='MINI_IMAGE=mini1c:0.1.1-alpha26'
   # Exact source reuse must safely repair nested permissions without touching data.
-  release=live/'releases/0.1.1-alpha25'
+  release=live/'releases/0.1.1-alpha26'
   (release/'ledger/migrations').chmod(0o700)
   (release/'web/assets/main.js').chmod(0o600)
   r=run();assert r.returncode==0 and 'MINI_ALREADY_INSTALLED' in r.stdout,(scenario,r.stdout,r.stderr)
@@ -198,6 +198,6 @@ for scenario,old_tag,migrated,fail in [('normal', 'mini1c:0.1.1-alpha24', True, 
    changed.write_text('// changed after installation')
    r=run();assert r.returncode!=0 and 'Manifest mismatch' in r.stderr
    assert changed.read_text()=='// changed after installation'
-   assert json.loads(state.read_text())['running']=='mini1c:0.1.1-alpha25'
+   assert json.loads(state.read_text())['running']=='mini1c:0.1.1-alpha26'
    print('MOCK_NEGATIVE_ENTRYPOINT_OK altered-release')
   print('MOCK_ENTRYPOINT_OK',scenario)

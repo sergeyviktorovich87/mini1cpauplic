@@ -760,40 +760,73 @@ function settingsOrgVerified(){
  open("Организации и аккаунт",el("div",{class:"settings-layout settings-organizations"},settingsGroup("Рабочий аккаунт",actions)),"Управление организациями",null,false)
 }
 const UPDATE_LABELS={unconfigured:"Обновлятор ещё не подключён",unavailable:"Состояние недоступно",ready:"Готов к проверке",checking:"Идёт проверка",available:"Доступно обновление",up_to_date:"Установлена последняя версия",applying:"Идёт установка",updated:"Обновление установлено",held:"Установка приостановлена",error:"Не удалось завершить обновление"};
-function updatesCurrent(scope){return user?.actor===scope.actor&&user?.appearance_scope===scope.appearance&&user?.update_admin===true&&org?.id===scope.org&&org?.role===scope.role&&settingsMode==="child"&&!document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate&&scope.node?.isConnected}
+function updatesOwned(scope){return user?.actor===scope.actor&&user?.appearance_scope===scope.appearance&&user?.update_admin===true&&org?.id===scope.org&&org?.role===scope.role&&settingsMode==="child"&&scope.node?.isConnected}
+function updatesCurrent(scope){return updatesOwned(scope)&&!document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate}
 async function updatesScreen(){
  if(user?.update_admin!==true||!org)return;
  const scope={actor:user.actor,appearance:user.appearance_scope,org:org.id,role:org.role};
- const card=el("section",{class:"panel update-panel","aria-live":"polite"},text("Получаю состояние обновлятора…"));
- scope.node=card;
+ const card=el("section",{class:"panel update-panel","aria-live":"polite"},text("Получаю состояние обновлятора…"));scope.node=card;
  open("Обновления",el("div",{class:"settings-layout update-layout"},card),"Установка проверенных выпусков",null,false);
- let attempts=0,timer=null;
+ let attempts=0,gateWaits=0,timer=null,inFlight=false,acting=false,awaiting=null,exhausted=false,closed=false,observer=null;
+ const MAX_POLLS=60,BUSY_STATES=["checking","applying"];
  const value=(label,v)=>el("div",{class:"update-detail"},el("span",{},label),el("b",{},v));
- const refresh=async()=>{if(!updatesCurrent(scope))return;let p;
-  try{p=await api("updates","GET",null,null,scope.actor)}catch(e){if(!updatesCurrent(scope))return;if(e.status===401){clear();login();return}if(e.status===403){settingsHomeVerified();return}card.replaceChildren(el("h2",{},"Нет связи с обновлятором"),text("Сервер может перезапускаться. Проверьте состояние позже."),button("Обновить статус",()=>run(refresh)));return}
-  if(!updatesCurrent(scope))return;
-  const when=typeof p.checked_at==="string"&&Number.isFinite(Date.parse(p.checked_at))?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Yakutsk",dateStyle:"short",timeStyle:"short"}).format(new Date(p.checked_at))+" (Якутск)":"—";
-  const act=async action=>{
-   if(!navigationAllowed()||!updatesCurrent(scope)||!mayLeave())return;
-   if(action==="apply"&&!window.confirm("Установить проверенный выпуск? На время обновления приложение может быть недоступно."))return;
-   await run(async()=>{if(!await session()||!updatesCurrent(scope))return;
-    // In case status changed while the dialog was open, verify again on server before requesting.
-    try{const r=await api("updates","POST",action==="apply"?{action,checked_request_id:p.request_id}:{action},null,scope.actor);if(!updatesCurrent(scope))return;if(r.accepted!==true)throw Error("Запрос не подтверждён");alert(action==="check"?"Проверка запрошена.":"Установка запрошена. Сервер проверит пакет ещё раз.");attempts=0;await refresh()}
-    catch(e){if(e.status===409){alert("Состояние изменилось. Проверьте ещё раз.");await refresh();return}throw e}
-   },false)
-  };
-  const check=button("Проверить",()=>act("check")),apply=button("Обновить",()=>act("apply"),true);
-  check.disabled=p.can_check!==true;apply.disabled=p.can_apply!==true;
-  const state=p.pending===true?"Запрос принят":(UPDATE_LABELS[p.state]||"Состояние недоступно");
-  card.replaceChildren(...[el("h2",{class:"update-state"},state),value("Текущая версия",p.current_version||"—"),value("Доступная версия",p.state==="available"&&p.stale!==true?p.available||"—":"—"),value("Последняя проверка",when),value("Автоматически",p.auto_enabled===true?"03:00 · Якутск":p.configured===true?"Отключено":"Не подключено"),
-    p.state==="unconfigured"?text("Нужно один раз подключить проверяемый публичный канал обновлений на сервере."):null,
-    p.state==="held"?text("Проверьте причину остановки на сервере. Автоустановка не пропускает выпуски."):null,
-    p.stale===true&&p.state==="available"?text("Проверка устарела. Сначала проверьте выпуск снова."):null,
-    p.state==="available"&&p.stale!==true?el("div",{class:"update-changes"},el("h3",{},"Что нового"),Array.isArray(p.changes)&&p.changes.length?el("ul",{},p.changes.map(x=>el("li",{},x))):text("Список изменений недоступен.")):null,
-    el("div",{class:"update-actions"},check,apply),button("Обновить статус",()=>{attempts=0;run(refresh)})].filter(node=>node!==null));
-  if(timer)clearTimeout(timer);
-  if((p.pending===true||["checking","applying"].includes(p.state))&&attempts++<20)timer=setTimeout(()=>{if(updatesCurrent(scope)&&!busy)run(refresh,false)},3000);
+ const stopTimer=()=>{if(timer!==null)clearTimeout(timer);timer=null};
+ const clean=()=>{if(closed)return;closed=true;stopTimer();observer?.disconnect();document.removeEventListener('visibilitychange',wake);window.removeEventListener('focus',wake);window.removeEventListener('pagehide',clean)};
+ const queue=(delay=3000)=>{stopTimer();if(closed||!updatesOwned(scope)){clean();return}if(document.hidden||foregroundGate)return;
+  timer=setTimeout(()=>{timer=null;if(!updatesOwned(scope)){clean();return}if(document.hidden||foregroundGate||acting||inFlight)return;
+   if(!updatesCurrent(scope)){if(++gateWaits<20)queue(500);return}gateWaits=0;void refresh()},delay)
  };
+ const wake=()=>{if(!updatesOwned(scope)){clean();return}if(document.hidden){stopTimer();return}attempts=0;gateWaits=0;if(!awaiting)exhausted=false;if(!inFlight&&!acting)queue(0)};
+ const advice=p=>{
+  const reason=p?.advice?.reason,retryMs=Number.isSafeInteger(p?.advice?.retry_at)?p.advice.retry_at*1000:NaN,checkedMs=Date.parse(p?.checked_at);
+  const msg=reason==="GITHUB_RATE_LIMITED"?"GitHub временно ограничил запросы.":reason==="GITHUB_RATE_BUDGET_LOW"?"Лимита запросов GitHub недостаточно для безопасной проверки.":reason==="ATTESTATION_TRUST_ROOT_UNAVAILABLE"?"Не удалось получить корневые сертификаты для проверки подписи.":null;
+  if(p?.state!=="error"||!msg||!Number.isFinite(checkedMs)||!Number.isFinite(new Date(retryMs).getTime())||retryMs<=Date.now()||retryMs>checkedMs+7260000)return null;
+  return {retryMs,message:msg+" Повторить проверку после "+new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Yakutsk",dateStyle:"short",timeStyle:"short"}).format(new Date(retryMs))+" (Якутск)."}
+ };
+ const needsPoll=p=>!p||!!awaiting||p.pending===true||BUSY_STATES.includes(p.state)||p.state==='unavailable';
+ const continuePoll=(p)=>{if(!needsPoll(p)){attempts=0;const a=advice(p);if(a)queue(Math.max(1000,a.retryMs-Date.now()+1000));return}if(++attempts<MAX_POLLS){queue();return}exhausted=true;if(p)renderStatus(p);else renderOffline()};
+ const renderOffline=()=>card.replaceChildren(el('h2',{},'Нет связи с обновлятором'),text(exhausted?'Состояние не подтверждено. Повторите вручную.':'Сервер может перезапускаться. Повторяю проверку состояния.'),button('Повторить',()=>{attempts=0;exhausted=false;void refresh()}));
+ const act=async(action,p)=>{
+  if(acting||inFlight||!navigationAllowed()||!updatesCurrent(scope)||!mayLeave()||p['can_'+action]!==true||advice(p))return;
+  if((!!awaiting&&!exhausted)||(action==='apply'&&(awaiting||exhausted)))return;
+  if(action==='apply'&&!window.confirm('Установить проверенный выпуск? На время обновления приложение может быть недоступно.'))return;
+  acting=true;stopTimer();
+  try{await run(async()=>{if(!await session()||!updatesCurrent(scope))return;
+   try{
+    const r=await api('updates','POST',action==='apply'?{action,checked_request_id:p.request_id}:{action},null,scope.actor);
+    if(!updatesOwned(scope))return;
+    if(r.accepted!==true||typeof r.request_id!=='string'||!r.request_id)throw Error('Запрос не подтверждён');
+    awaiting={id:r.request_id};attempts=0;exhausted=false;alert(action==='check'?'Проверка запрошена.':'Установка запрошена. Сервер проверит пакет ещё раз.');
+   }catch(e){if(!updatesOwned(scope))return;if(e.status===401)throw e;if(e.status===403){clean();settingsHomeVerified();return}if(e.status===409){alert('Состояние изменилось. Проверьте ещё раз.');return}
+    awaiting={id:null};attempts=0;exhausted=false;alert('Ответ на запрос не получен. Проверяю статус, не повторяя операцию.')}
+  },false)}finally{acting=false;if(updatesCurrent(scope))await refresh();else if(updatesOwned(scope))queue(500)}
+ };
+ const renderStatus=p=>{
+  const when=typeof p.checked_at==='string'&&Number.isFinite(Date.parse(p.checked_at))?new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',dateStyle:'short',timeStyle:'short'}).format(new Date(p.checked_at))+' (Якутск)':'—';
+  const check=button('Проверить',()=>act('check',p)),apply=button('Обновить',()=>act('apply',p),true),a=advice(p);
+  check.disabled=p.can_check!==true||acting||(!exhausted&&!!awaiting)||!!a;apply.disabled=p.can_apply!==true||acting||!!awaiting||exhausted||!!a;
+  const trusted=!awaiting&&!p.pending&&!exhausted;
+  const waiting=!!awaiting&&!exhausted&&!BUSY_STATES.includes(p.state);
+  const state=p.pending===true||waiting?(awaiting?.id===null?'Ожидаю подтверждения':'Запрос принят'):(UPDATE_LABELS[p.state]||'Состояние недоступно');
+  card.replaceChildren(...[el('h2',{class:'update-state'},state),value('Текущая версия',p.current_version||'—'),value('Доступная версия',trusted&&p.state==='available'&&p.stale!==true?p.available||'—':'—'),value('Последняя проверка',when),value('Автоматически',p.auto_enabled===true?'03:00 · Якутск':p.configured===true?'Отключено':'Не подключено'),
+   p.state==='unconfigured'?text('Нужно один раз подключить проверяемый публичный канал обновлений на сервере.'):null,
+   p.state==='held'?text('Проверьте причину остановки на сервере. Автоустановка не пропускает выпуски.'):null,
+   p.stale===true&&p.state==='available'?text('Проверка устарела. Сначала проверьте выпуск снова.'):null,
+   trusted&&p.state==='available'&&p.stale!==true?el('div',{class:'update-changes'},el('h3',{},'Что нового'),Array.isArray(p.changes)&&p.changes.length?el('ul',{},p.changes.map(x=>el('li',{},x))):text('Список изменений недоступен.')):null,
+   a?text(a.message):null,
+   exhausted?text('Завершение не подтверждено. Статус обновится при возвращении на экран; можно запустить новую проверку, если она доступна.'):null,
+   el('div',{class:'update-actions'},check,apply)].filter(node=>node!==null));
+ };
+ const refresh=async()=>{
+  if(closed||!updatesOwned(scope)){clean();return}if(!updatesCurrent(scope)||acting||inFlight)return;
+  stopTimer();inFlight=true;let p;
+  try{p=await api('updates','GET',null,null,scope.actor,4000)}catch(e){if(!updatesOwned(scope)){clean();return}if(!updatesCurrent(scope))return;if(e.status===401){clean();clear();login();return}if(e.status===403){clean();settingsHomeVerified();return}renderOffline();continuePoll(null);return}finally{inFlight=false}
+  if(!updatesOwned(scope)){clean();return}if(!updatesCurrent(scope))return;
+  if(awaiting?.id&&p.request_id===awaiting.id&&!p.pending&&!BUSY_STATES.includes(p.state)&&p.state!=='unavailable'){awaiting=null;attempts=0;exhausted=false}
+  renderStatus(p);continuePoll(p);
+ };
+ document.addEventListener('visibilitychange',wake);window.addEventListener('focus',wake);window.addEventListener('pagehide',clean);
+ if(typeof MutationObserver==='function'){observer=new MutationObserver(records=>{if(!updatesOwned(scope))clean();else if(records.some(r=>r.type==='attributes'&&r.target===app)&&updatesCurrent(scope))wake()});observer.observe(app,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']})}
  await refresh();
 }
 function settingsHomeVerified(){
@@ -806,7 +839,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha25"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha26"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
