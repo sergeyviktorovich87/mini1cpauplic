@@ -36,7 +36,32 @@ try{
  // Explicit submit of a wrong password remains on login, visible recovery, no secret displayed.
  await password.fill('bad-test-password');await b('Войти').click();await p.getByText('Неверный логин или пароль.',{exact:true}).waitFor();assert.equal(await password.getAttribute('type'),'password');
  await password.fill('test-demo-password-A1');await b('Войти').click();await p.getByRole('combobox',{name:'Организация'}).waitFor();assert.equal(await p.locator('.login-scene').count(),0);
+ const chooser=p.locator('.org-chooser-scene'),orgSelect=p.getByRole('combobox',{name:'Организация',exact:true});
+ await chooser.getByRole('heading',{name:'Выбор организации',exact:true}).waitFor();
+ // A successful retry must clear the prior failed-login notice, not carry it to the organization chooser.
+ assert.equal(await p.locator('#notice').textContent(),'');
+ assert.equal(await orgSelect.evaluate(e=>e.tagName),'SELECT');assert.equal(await orgSelect.evaluate(e=>e.required),true);assert.equal(await orgSelect.inputValue(),'');assert.equal(await orgSelect.locator('option').first().textContent(),'Выберите организацию');
+ assert.ok(await chooser.getByText('Выберите организацию, чтобы начать работу.',{exact:true}).isVisible());assert.ok(await b('Биометрия').isEnabled());assert.ok(await b('Выйти').isEnabled());
+ const priorWrites=requests.filter(([,m])=>m==='POST').length;
+ for(const [width,height] of [[320,640],[390,844],[720,900],[840,380],[1440,900]]){
+  await p.setViewportSize({width,height});await p.evaluate(()=>scrollTo(0,0));
+  const r=await chooser.evaluate(a=>{const box=n=>{const b=n.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,width:b.width,height:b.height}};const photo=a.querySelector('.login-side'),art=a.querySelector('.login-brand-art'),f=a.querySelector('.ws-chooser'),brand=a.querySelector('.login-brand');return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,f:box(f),photo:box(photo),brand:box(brand),art:box(art),background:getComputedStyle(art).backgroundImage,scheme:getComputedStyle(a).colorScheme,controls:[...a.querySelectorAll('select,button')].map(box)}});
+  assert.ok(r.scroll<=r.w+1&&r.f.width<=561&&r.f.left>=0&&r.f.right<=width,JSON.stringify(r));assert.ok(r.controls.every(e=>e.left>=-1&&e.right<=width+1&&e.height>=44),JSON.stringify(r));assert.ok(r.background.includes('login-waterfront.webp')&&r.art.width>=r.photo.width-1&&r.art.height>=r.photo.height-1,JSON.stringify(r));
+  if(width>=650)assert.ok(r.scheme==='light'&&r.photo.width>=width*.44&&r.photo.width<=width*.56&&r.photo.height>=height-1&&r.photo.right<=r.f.left&&r.brand.bottom<=r.f.top&&Math.abs(r.brand.left-r.f.left)<=4,JSON.stringify(r));
+  else assert.ok(r.scheme==='dark'&&r.photo.width>=width-1&&r.brand.bottom<r.f.top,JSON.stringify(r));
+  if(process.env.MINI_LOGIN_SCREENSHOTS){await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:process.env.MINI_LOGIN_SCREENSHOTS+'/chooser-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'x'+height+'.png'})}
+  await b('Выйти').scrollIntoViewIfNeeded();assert.ok(await b('Выйти').isVisible());
+ }
+ await p.setViewportSize({width:320,height:390});await orgSelect.focus();await orgSelect.scrollIntoViewIfNeeded();assert.equal(await orgSelect.evaluate(e=>document.activeElement===e),true);await p.keyboard.press('Tab');assert.equal(await b('Биометрия').evaluate(e=>document.activeElement===e),true);await b('Выйти').scrollIntoViewIfNeeded();const exitBox=await b('Выйти').boundingBox();assert.ok(exitBox.y>=-1&&exitBox.y+exitBox.height<=391);
+ assert.equal(requests.filter(([,m])=>m==='POST').length,priorWrites);await p.setViewportSize({width:390,height:844});
+
  const meta=await p.locator('meta[name=theme-color]').getAttribute('content');assert.equal(meta,'#f5f5fa');
  await b('Выйти').click();await p.getByRole('heading',{name:'Вход в систему',exact:true}).waitFor();assert.equal(await password.inputValue(),'');assert.equal(await p.evaluate(()=>localStorage.length),0);
- assert.deepEqual(errors,[]);console.log('LOGIN_BROWSER_OK narrow, Fold, short landscape, desktop, visibility, password reveal, rejection, login/logout');
+ // Preserve an outstanding-operation warning through an otherwise successful real login.
+ const warning='Сессия истекла. После входа проверьте предыдущую операцию.';
+ await p.locator('#notice').evaluate((e,s)=>{e.textContent=s},warning);
+ await login.fill('a');await password.fill('test-demo-password-A1');await b('Войти').click();await chooser.getByRole('heading',{name:'Выбор организации',exact:true}).waitFor();
+ assert.equal(await p.locator('#notice').textContent(),warning);
+ await b('Выйти').click();await p.getByRole('heading',{name:'Вход в систему',exact:true}).waitFor();
+ assert.deepEqual(errors,[]);console.log('LOGIN_BROWSER_OK narrow, Fold, short landscape, desktop, visibility, password reveal, rejection, login/logout, CHOOSER_BROWSER_OK');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
