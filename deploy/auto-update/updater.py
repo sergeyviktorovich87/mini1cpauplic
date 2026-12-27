@@ -35,6 +35,120 @@ SHA=re.compile(r"[0-9a-f]{64}")
 SAFE_COMPONENT=re.compile(r"[a-zA-Z0-9._+@-]{1,128}")
 class UpdateError(Exception):pass
 
+PUBLIC_COOLDOWN="public-cooldown.json"
+ADVICE_NAME="update-advice.json"
+DEFER_REASONS={"GITHUB_RATE_LIMITED","GITHUB_RATE_BUDGET_LOW","ATTESTATION_TRUST_ROOT_UNAVAILABLE"}
+MIN_COOLDOWN=60
+MAX_COOLDOWN=7200
+RESET_MARGIN=5
+
+class PublicDeferred(UpdateError):
+    def __init__(self,reason,retry_at):
+        require(reason in DEFER_REASONS and type(retry_at) is int and retry_at>0,"PUBLIC_DEFER_INVALID")
+        super().__init__(reason)
+        self.reason=reason
+        self.retry_at=retry_at
+        self.reported=False
+
+def rate_header(headers,key):
+    # Only bounded, canonical ASCII integer headers. Never include remote
+    # header values, response bodies, or untrusted strings in logs or UI.
+    if headers is None:return None
+    if hasattr(headers,"get_all"):
+        values=headers.get_all(key) or []
+    else:
+        value=headers.get(key)
+        values=[] if value is None else [value]
+    if len(values)!=1 or not isinstance(values[0],str) or not re.fullmatch(r"[0-9]{1,12}",values[0]):return None
+    return int(values[0])
+
+class PublicCooldown:
+    # Production instances reside under the same root-only updater flock.
+    # This file is separate from state.json: run_update's healthy observation
+    # and final anchor writes must never overwrite a newly recorded cooldown.
+    def __init__(self,state=None,clock=None):
+        self.state=state
+        self.clock=clock or time.time
+        self.record=None
+        self.remaining=None
+        self.reset=None
+        if state is not None:root_dir(state)
+    def now(self):return int(self.clock())
+    def read(self):
+        if self.state is None:return self.record
+        try:raw=only_root_file(self.state/PUBLIC_COOLDOWN,1024)
+        except FileNotFoundError:return None
+        try:
+            def unique(pairs):
+                out={}
+                for k,v in pairs:
+                    if k in out:raise ValueError()
+                    out[k]=v
+                return out
+            data=json.loads(raw,object_pairs_hook=unique)
+            require(type(data) is dict and set(data)=={"reason","observed","retry_at"} and type(data["reason"]) is str and data["reason"] in DEFER_REASONS and type(data["observed"]) is int and type(data["retry_at"]) is int and 0<data["observed"]<=self.now()+60 and MIN_COOLDOWN<=data["retry_at"]-data["observed"]<=MAX_COOLDOWN,"PUBLIC_COOLDOWN_INVALID")
+            return data
+        except (ValueError,TypeError,KeyError,UnicodeDecodeError):raise UpdateError("PUBLIC_COOLDOWN_INVALID") from None
+    def before_request(self):
+        data=self.read()
+        if data and self.now()<data["retry_at"]:
+            if self.state is not None:discard_available(self.state)
+            raise PublicDeferred(data["reason"],data["retry_at"])
+    def _record(self,reason,delay):
+        require(type(delay) is int and reason in DEFER_REASONS,"PUBLIC_DEFER_INVALID")
+        now=self.now()
+        data={"reason":reason,"observed":now,"retry_at":now+max(MIN_COOLDOWN,min(MAX_COOLDOWN,delay))}
+        prior=self.read()
+        # Invalidate any previous UI approval before persisting a network
+        # cooldown, even if the last HTTP response itself succeeded.
+        if self.state is not None:discard_available(self.state)
+        # A later temporary failure cannot shorten an already promised wait.
+        if prior and prior["retry_at"]>=data["retry_at"]:return prior
+        if self.state is None:self.record=data
+        else:
+            fd,temp=tempfile.mkstemp(prefix=".public-cooldown-",dir=self.state)
+            try:
+                with os.fdopen(fd,"w") as w:json.dump(data,w,separators=(",",":"));w.write("\n");w.flush();os.fsync(w.fileno())
+                os.replace(temp,self.state/PUBLIC_COOLDOWN)
+                dfd=os.open(self.state,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+                try:os.fsync(dfd)
+                finally:os.close(dfd)
+            finally:
+                if os.path.exists(temp):os.unlink(temp)
+        return data
+    def defer(self,reason,delay):
+        data=self._record(reason,delay)
+        raise PublicDeferred(data["reason"],data["retry_at"])
+    def _delay(self,retry=None,reset=None,primary=False):
+        waits=[]
+        if retry is not None:waits.append(retry+RESET_MARGIN)
+        if reset is not None and primary:waits.append(reset-self.now()+RESET_MARGIN)
+        # Missing/malformed/stale reset must not cause immediate retry.
+        # An unreasonable positive delay is capped; no unbounded service sleep.
+        if not waits:return 3600 if primary else 300
+        return max(MIN_COOLDOWN,*waits)
+    def observe(self,headers):
+        self.remaining=rate_header(headers,"X-RateLimit-Remaining")
+        self.reset=rate_header(headers,"X-RateLimit-Reset")
+        if self.remaining==0:
+            # The final successful HTTP response may have completed all
+            # security checks. Record the wait but let it be evaluated by the
+            # next request (or by the check-only budget guard).
+            self._record("GITHUB_RATE_LIMITED",self._delay(reset=self.reset,primary=True))
+    def http_error(self,code,headers):
+        remaining=rate_header(headers,"X-RateLimit-Remaining")
+        reset=rate_header(headers,"X-RateLimit-Reset")
+        retry=rate_header(headers,"Retry-After")
+        primary=remaining==0
+        # A plain 403 without a rate-limit signal is not silently relabelled.
+        if code==429 or (code==403 and (primary or retry is not None)):
+            self.defer("GITHUB_RATE_LIMITED",self._delay(retry,reset,primary))
+    def budget(self,needed):
+        self.before_request()
+        if self.remaining is not None and self.remaining<needed:
+            self.defer("GITHUB_RATE_BUDGET_LOW",self._delay(reset=self.reset,primary=True))
+
+
 def require(condition,message):
     if not condition:raise UpdateError(message)
 
@@ -89,6 +203,8 @@ class GitHub:
                 headers["X-GitHub-Api-Version"]="2022-11-28"
                 if self.token:headers["Authorization"]="Bearer "+self.token
             req=urllib.request.Request(url,headers=headers,method="GET")
+            guard=getattr(self,"rate_guard",None) if hop==0 else None
+            if guard:guard.before_request()
             try:
                 response=self.opener.open(req,timeout=10)
             except urllib.error.HTTPError as e:
@@ -96,7 +212,11 @@ class GitHub:
                     dest=e.headers.get("Location",""); e.close()
                     require(valid_url(dest,ASSET_HOSTS),"GITHUB_REDIRECT_DENIED")
                     url=dest;continue
-                code=e.code;e.close();raise UpdateError(f"GITHUB_HTTP_{code}") from None
+                code=e.code
+                try:
+                    if guard:guard.http_error(code,e.headers)
+                finally:e.close()
+                raise UpdateError(f"GITHUB_HTTP_{code}") from None
             except (OSError,ValueError,urllib.error.URLError):raise UpdateError("GITHUB_NETWORK_FAILURE") from None
             try:
                 with response:
@@ -111,6 +231,7 @@ class GitHub:
                         if not b:break
                         size+=len(b);require(size<=limit,"GITHUB_RESPONSE_LIMIT");chunks.append(b)
                     require(length is None or size==int(length),"GITHUB_INCOMPLETE_RESPONSE")
+                    if guard:guard.observe(response.headers)
                     return b"".join(chunks)
             except (OSError,ValueError,urllib.error.URLError):raise UpdateError("GITHUB_READ_FAILURE") from None
         raise UpdateError("GITHUB_REDIRECT_LIMIT")
@@ -133,7 +254,9 @@ class GitHub:
 
 class PublicGitHub(GitHub):
     public_attestation=True
-    def __init__(self):super().__init__(None)
+    def __init__(self,state=None):
+        super().__init__(None)
+        self.rate_guard=PublicCooldown(state)
     def verify_repo(self):
         require(re.fullmatch(r"sergeyviktorovich87/[A-Za-z0-9._-]{1,100}",PUBLIC_REPO) is not None and type(PUBLIC_REPO_ID) is int and PUBLIC_REPO_ID>0 and PUBLIC_REPO!=REPO,"PUBLIC_REPOSITORY_NOT_CONFIGURED")
         meta=self.get_json("/repos/"+PUBLIC_REPO)
@@ -151,6 +274,8 @@ class PublicGitHub(GitHub):
         require(re.fullmatch(r"Mini-1C-v"+VERSION.pattern+r"-pilot\.zip(?:\.sha256|\.intoto\.jsonl)?",name) is not None,"PUBLIC_ASSET_NAME")
         v=name.split("-pilot.zip",1)[0].removeprefix("Mini-1C-v");version_key(v)
         require(name in release_names(v,True) and 0<info["size"]<=limit,"ASSET_SIZE_LIMIT")
+        guard=getattr(self,"rate_guard",None)
+        if guard:guard.before_request()
         raw=public_download("https://github.com/"+PUBLIC_REPO+"/releases/download/v"+v+"/"+name,limit)
         require(len(raw)==info["size"],"ASSET_SIZE_MISMATCH")
         return raw
@@ -450,6 +575,11 @@ def save_state(state,data):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
+def discard_available(state):
+    saved=load_state(state)
+    if "available" in saved:
+        saved.pop("available");save_state(state,saved)
+
 def apply_package(root,app):
     # No read token in command arguments/environment. The signed, reviewed
     # package owns Mini1C deployment lock, schema check, backup, rollback.
@@ -561,8 +691,14 @@ def run_update(api,signers,app,state,retry=False,health=local_health,apply=apply
         print("MINI1C_ATTEMPT_FLOOR_HELD",v,flush=True);return ("held",current,None)
     if v==attempt and not retry:
         print("MINI1C_FAILED_RELEASE_HELD",v,flush=True);return ("held",current,None)
+    guard=getattr(api,"rate_guard",None) if public else None
+    # Worst case after discovery: 6 early source checks + 2 repo checks +
+    # 6 final source checks. A check-only action also leaves reserve for the
+    # likely immediate separately verified apply (17 more REST calls).
+    if guard:guard.budget(14+(17 if check_only else 0))
     commit=api.release_source(v,status["public_commit"]) if public else None
     if public and manual:require(approved.get("public_commit")==commit,"VERIFIED_RELEASE_CHANGED")
+    if guard:guard.budget(8+(17 if check_only else 0))
     z,s,sig=release_names(v,public)
     checksum=api.asset(assets[s],4096);signature=api.asset(assets[sig],MAX_BUNDLE if public else 16384)
     digest=verify_checksum(checksum,z)
@@ -587,6 +723,9 @@ def run_update(api,signers,app,state,retry=False,health=local_health,apply=apply
             api.verify_repo()
             require(api.release_source(v,status["public_commit"])==commit,"PUBLIC_RELEASE_CHANGED_BEFORE_INSTALL")
         if check_only:
+            # Never authorize a queued apply when the final successful REST
+            # reply exhausted the quota, or the remaining budget is too low.
+            if guard:guard.budget(17)
             status["available"]={"from":current,"version":v,"sha256":digest,"checked":int(time.time()),"check_request_id":check_request_id,"changes":changes}
             if public:status["available"]["public_commit"]=commit
             save_state(state,status)
@@ -706,8 +845,12 @@ def publish_status(fd,state,installed_v=None,available_v=None,request=None,auto_
     changes=changes if state=="available" and changes is not None else []
     require(valid_changes(changes),"BRIDGE_STATUS_INVALID")
     data={"changes":changes,"state":state,"installed":installed_v,"available":available_v,"request_id":request,
-          "checked_at":datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z"),
+          "checked_at":datetime.datetime.fromtimestamp(time.time(),datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z"),
           "auto_enabled":timer_enabled() if auto_enabled is None else bool(auto_enabled),"schedule":"03:00 Asia/Yakutsk"}
+    # Advice is optional, tied to one final status, and never an input to
+    # the updater. Remove old advice before publishing any new state.
+    try:os.unlink(ADVICE_NAME,dir_fd=fd)
+    except (FileNotFoundError,IsADirectoryError):pass
     name=".update-status-"+uuid.uuid4().hex
     # Create a new confined file, not any app-selected path. Never follow the
     # status target. The app can suppress status by unlinking its directory
@@ -721,6 +864,41 @@ def publish_status(fd,state,installed_v=None,available_v=None,request=None,auto_
     finally:
         try:os.unlink(name,dir_fd=fd)
         except (FileNotFoundError,IsADirectoryError):pass
+    return data
+
+def publish_advice(fd,status,error):
+    require(isinstance(error,PublicDeferred) and status["state"]=="error" and error.reason in DEFER_REASONS,"PUBLIC_DEFER_INVALID")
+    checked=int(datetime.datetime.fromisoformat(status["checked_at"].replace("Z","+00:00")).timestamp())
+    require(checked-60<=error.retry_at<=checked+MAX_COOLDOWN+60,"PUBLIC_DEFER_INVALID")
+    data={"reason":error.reason,"retry_at":error.retry_at,"request_id":status["request_id"],"checked_at":status["checked_at"],"installed":status["installed"]}
+    name=".update-advice-"+uuid.uuid4().hex
+    f=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+    try:
+        with os.fdopen(f,"w") as w:
+            json.dump(data,w,separators=(",",":"));w.write("\n");w.flush();os.fchmod(w.fileno(),0o644);os.fsync(w.fileno())
+        os.replace(name,ADVICE_NAME,src_dir_fd=fd,dst_dir_fd=fd);os.fsync(fd)
+    finally:
+        try:os.unlink(name,dir_fd=fd)
+        except (FileNotFoundError,IsADirectoryError):pass
+
+def report_public_defer(fd,app,state,request_id,error):
+    # Only typed local errors or exact allowlisted errors, not server text.
+    if isinstance(error,PublicDeferred):
+        if error.reported:return error
+        deferred=error
+    elif isinstance(error,UpdateError) and str(error) in {"ATTESTATION_TRUST_ROOT_UNAVAILABLE","PUBLIC_HTTP_429"}:
+        reason="ATTESTATION_TRUST_ROOT_UNAVAILABLE" if str(error)=="ATTESTATION_TRUST_ROOT_UNAVAILABLE" else "GITHUB_RATE_LIMITED"
+        try:PublicCooldown(state).defer(reason,120 if reason=="ATTESTATION_TRUST_ROOT_UNAVAILABLE" else 300)
+        except PublicDeferred as e:deferred=e
+    else:return None
+    # Any apply whose previously verified check predates the deferred request
+    # must be checked anew. Never touch anchor, floor, or failed installer latch.
+    discard_available(state)
+    status=publish_status(fd,"error",observed_version(app),request=request_id)
+    try:publish_advice(fd,status,deferred)
+    except OSError:print("MINI1C_UPDATE_ADVICE_UNAVAILABLE",flush=True)
+    deferred.reported=True
+    return deferred
 
 def status_or_none(fd):
     try:return bounded_json(fd,STATUS_NAME,0,STATUS_LIMIT,0o644)
@@ -744,7 +922,9 @@ def process_bridge(fd,api,signers,app,state,request=None,retry=False):
         changes=load_state(state).get("available",{}).get("changes",[]) if result[0]=="available" else []
         publish_status(fd,*result,request=request_id,changes=changes)
         return result
-    except Exception:
+    except Exception as error:
+        deferred=report_public_defer(fd,app,state,request_id,error)
+        if deferred is not None:raise deferred from None
         publish_status(fd,"error",observed_version(app),request=request_id)
         raise
 
@@ -758,7 +938,7 @@ def configured_channel(config,state):
     if marker.exists() or marker.is_symlink() or saved.get("channel_mode")==PUBLIC_MODE:
         try:require(json.loads(only_root_file(marker,4096))==public_channel_marker() and saved.get("channel_mode")==PUBLIC_MODE,"PUBLIC_CHANNEL_CONFIG_INVALID")
         except (OSError,ValueError,TypeError):raise UpdateError("PUBLIC_CHANNEL_CONFIG_INVALID") from None
-        api=PublicGitHub();api.verify_repo();return api,None
+        api=PublicGitHub(state);api.verify_repo();return api,None
     require("channel_mode" not in saved,"INVALID_CHANNEL_MODE")
     require(PRIVATE_CHANNEL_ENABLED,"PUBLIC_CHANNEL_NOT_ACTIVATED")
     signers=trusted_signers(config)
@@ -769,7 +949,7 @@ def activate_public_channel(config,app,state,commit,api=None,health=local_health
     # retains the monotonic floor and rejects unresolved installer latches.
     require(isinstance(commit,str) and COMMIT.fullmatch(commit),"PUBLIC_BOOTSTRAP_SHA_INVALID")
     current=installed(app);require(health(app,current),"INSTALLED_HEALTH_UNCONFIRMED")
-    api=PublicGitHub() if api is None else api;api.verify_repo()
+    api=PublicGitHub(state) if api is None else api;api.verify_repo()
     local=manifest_reader(app,current)
     migration_hashes(local)
     require(hmac.compare_digest(local,api.bootstrap_manifest(commit)),"PUBLIC_BOOTSTRAP_MANIFEST_MISMATCH")
@@ -852,7 +1032,11 @@ def main(argv=None):
             fd=app_data_fd(APP)
             if args.activate_public:
                 root_dir(CONFIG)
-                current=activate_public_channel(CONFIG,APP,STATE,args.activate_public)
+                try:current=activate_public_channel(CONFIG,APP,STATE,args.activate_public)
+                except UpdateError as error:
+                    deferred=report_public_defer(fd,APP,STATE,None,error)
+                    if deferred is not None:raise deferred from None
+                    raise
                 # A pending app request from old trust mode must not be replayed.
                 try:consume_request(fd)
                 except (OSError,UpdateError,ValueError,TypeError):pass
@@ -886,10 +1070,12 @@ def main(argv=None):
             try:
                 api,signers=configured_channel(CONFIG,STATE)
                 process_bridge(fd,api,signers,APP,STATE,request,retry=args.retry_failed)
-            except Exception:
+            except Exception as error:
                 # Configuration/network failures may occur before process_bridge.
-                old=status_or_none(fd)
                 rid=request["request_id"] if request else None
+                deferred=report_public_defer(fd,APP,STATE,rid,error)
+                if deferred is not None:raise deferred from None
+                old=status_or_none(fd)
                 if not isinstance(old,dict) or old.get("state")!="error" or old.get("request_id")!=rid:
                     publish_status(fd,"error",observed_version(APP),request=rid)
                 raise

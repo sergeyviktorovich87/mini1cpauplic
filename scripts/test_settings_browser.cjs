@@ -18,7 +18,7 @@ if(engine===chromium)options.args=['--no-sandbox'];
  const after=await d.locator('.settings-entry').boundingBox();assert.ok(Math.abs(after.y-fixed.y)<=1);
  await b('Настройки',d).click();await h('Настройки');
  const installedVersion=await p.evaluate(async()=>{const r=await fetch('/healthz',{cache:'no-store'});return (await r.json()).version});
- assert.equal(installedVersion,'0.1.1-alpha25');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
+ assert.equal(installedVersion,'0.1.1-alpha26');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
  assert.equal(await b('Сотрудники и доступ').count(),0);assert.equal(await b('Организации и аккаунт').count(),0);assert.equal(await b('Управление платформой').count(),0);assert.equal(await b('Обновления').count(),0);
  await b('Реквизиты организации').click();await h('Реквизиты');
  const field=p.getByLabel('Наименование',{exact:true});await field.fill('Unsaved synthetic organization');
@@ -36,8 +36,9 @@ if(engine===chromium)options.args=['--no-sandbox'];
  // with real Chromium and WebKit for each state before proceeding to real requests.
  const statusPath='**/api/v1/updates';
  const initial=await p.evaluate(async()=>await(await fetch('/api/v1/updates',{cache:'no-store'})).json());
- let simulated;
- const routeStatus=async r=>r.request().method()==='GET'?r.fulfill({json:simulated}):r.continue();
+ let simulated,served=0;
+ const routeStatus=async r=>{if(r.request().method()==='GET'){served++;await r.fulfill({json:simulated})}else await r.continue()};
+ const refreshOnFocus=async()=>{const before=served;await p.evaluate(()=>window.dispatchEvent(new Event('focus')));for(let i=0;i<80&&served===before;i++)await p.waitForTimeout(100);assert.ok(served>before,'focus must fetch local state')};
  await p.route(statusPath,routeStatus);
  for(const [state,pending,stale,label] of [
   ['unconfigured',false,false,'Обновлятор ещё не подключён'],['unavailable',false,false,'Состояние недоступно'],
@@ -48,21 +49,33 @@ if(engine===chromium)options.args=['--no-sandbox'];
   ['up_to_date',false,false,'Установлена последняя версия'],['available',false,false,'Доступно обновление']
  ]){
   simulated={...initial,state,pending,stale,configured:state!=='unconfigured',can_check:!pending&&!['checking','applying','unconfigured','unavailable'].includes(state),can_apply:state==='available'&&!stale&&!pending};
-  await b('Обновить статус').click();await p.locator('.update-state').filter({hasText:label}).waitFor();await h('Обновления');
+  await refreshOnFocus();await p.locator('.update-state').filter({hasText:label}).waitFor();await h('Обновления');assert.equal(await b('Обновить статус').count(),0);assert.equal(await p.locator('.update-actions button').count(),2);
   const rawText=await p.locator('.update-panel').evaluate(n=>Array.from(n.childNodes).filter(x=>x.nodeType===3).map(x=>x.textContent).join(''));
   assert.equal(rawText,'',state+' has unexpected literal text nodes');
   assert.equal(await p.locator('.update-changes').count(),state==='available'&&!stale?1:0,state);
   assert.equal(await b('Обновить').isEnabled(),simulated.can_apply,state);
   if(state==='unconfigured')await p.getByText('Нужно один раз подключить проверяемый публичный канал обновлений на сервере.',{exact:true}).waitFor();
  }
- await p.unroute(statusPath,routeStatus);await b('Обновить статус').click();await h('Обновления');
+ const retryAt=Math.floor(Date.now()/1000)+120;
+ const yakutsk=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',dateStyle:'short',timeStyle:'short'}).format(new Date(retryAt*1000))+' (Якутск)';
+ for(const [reason,notice] of [['GITHUB_RATE_LIMITED','GitHub временно ограничил запросы.'],['GITHUB_RATE_BUDGET_LOW','Лимита запросов GitHub недостаточно для безопасной проверки.'],['ATTESTATION_TRUST_ROOT_UNAVAILABLE','Не удалось получить корневые сертификаты для проверки подписи.']]){
+  simulated={...initial,state:'error',pending:false,stale:false,checked_at:new Date().toISOString(),can_check:false,can_apply:false,advice:{reason,retry_at:retryAt,message:'UNTRUSTED_SENTINEL'}};
+  await refreshOnFocus();await p.getByText(notice+' Повторить проверку после '+yakutsk+'.',{exact:true}).waitFor();
+  assert.equal(await b('Проверить').isEnabled(),false);assert.equal(await b('Обновить').isEnabled(),false);assert.equal(await p.getByText('UNTRUSTED_SENTINEL').count(),0);
+ }
+ simulated={...initial,state:'error',pending:false,stale:false,checked_at:new Date().toISOString(),can_check:true,can_apply:false};
+ await refreshOnFocus();await b('Проверить').waitFor({state:'visible'});await p.waitForFunction(()=>[...document.querySelectorAll('button')].find(x=>x.textContent==='Проверить')?.disabled===false);
+ assert.equal(await p.getByText(/Повторить проверку после/).count(),0);
+ await p.unroute(statusPath,routeStatus);await p.evaluate(()=>window.dispatchEvent(new Event('focus')));await p.getByText('Синтетическое исправление <b>текст</b>',{exact:true}).waitFor();await h('Обновления');
  assert.equal(await b('Проверить').isEnabled(),true);assert.equal(await b('Обновить').isEnabled(),true);
  const approved=await p.evaluate(async()=>await(await fetch('/api/v1/updates',{cache:'no-store'})).json());assert.ok(approved.request_id);await p.getByText('Синтетическое исправление <b>текст</b>',{exact:true}).waitFor();assert.equal(await p.locator('.update-changes li b').count(),0);
  for(const width of [320,390,720]){await p.setViewportSize({width,height:780});const m=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(m.scroll<=m.w+1,JSON.stringify(m))}
  p.once('dialog',dlg=>dlg.dismiss());await b('Обновить').click();assert.equal(writes.filter(x=>x==='/api/v1/updates').length,0);
- p.once('dialog',dlg=>dlg.accept());await b('Обновить').click();await p.getByText('Запрос принят',{exact:true}).waitFor();await h('Обновления');
+ const acceptedPromise=p.waitForResponse(r=>r.url().endsWith('/api/v1/updates')&&r.request().method()==='POST');p.once('dialog',dlg=>dlg.accept());await b('Обновить').click();const accepted=await(await acceptedPromise).json();assert.ok(accepted.request_id);await p.getByText('Запрос принят',{exact:true}).waitFor();await h('Обновления');
  assert.equal(await b('Проверить').isEnabled(),false);assert.equal(await b('Обновить').isEnabled(),false);
  assert.equal(writes.filter(x=>x==='/api/v1/updates').length,1);assert.deepEqual(updatePayloads,[{action:'apply',checked_request_id:approved.request_id}]);
+ let phase=0;const recovery=async r=>{if(r.request().method()!=='GET')return r.continue();phase++;if(phase===1)return r.fulfill({status:503,json:{error:'updater_unavailable'}});if(phase===2)return r.fulfill({json:{...approved,pending:false,can_check:true,can_apply:true}});if(phase===3)return r.fulfill({json:{...approved,state:'applying',request_id:accepted.request_id,pending:false,can_check:false,can_apply:false}});return r.fulfill({json:{...approved,state:'updated',request_id:accepted.request_id,pending:false,can_check:true,can_apply:false}})};
+ await p.route(statusPath,recovery);await p.getByText('Нет связи с обновлятором',{exact:true}).waitFor({timeout:10000});await p.getByText('Запрос принят',{exact:true}).waitFor({timeout:10000});assert.equal(await b('Обновить').isEnabled(),false);await p.getByText('Обновление установлено',{exact:true}).waitFor({timeout:15000});assert.equal(await b('Обновить статус').count(),0);assert.equal(await b('Обновить').isEnabled(),false);assert.equal(writes.filter(x=>x==='/api/v1/updates').length,1);const beforeExit=phase;await back('К настройкам');await h('Настройки');await p.waitForTimeout(3500);assert.equal(phase,beforeExit,'poll stops after exit');await p.unroute(statusPath,recovery);
  assert.deepEqual(errors,[]);assert.ok(writes.every(x=>['/api/v1/login','/api/v1/logout','/api/v1/updates'].includes(x)),JSON.stringify(writes));
  console.log('SETTINGS_BROWSER_OK fixed footer, 320x480, role gating, back navigation, dirty cancel, dark 125%, no financial writes')
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
