@@ -7,6 +7,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
  p.on("pageerror",e=>errors.push(e.message));const button=(name,root=p)=>root.getByRole("button",{name,exact:true});
  const nav=async name=>{await button("Открыть меню").click();await button(name,p.getByRole("dialog",{name:"Меню"})).click()};
  const title=async name=>{await p.getByRole("heading",{name,exact:true}).waitFor();await p.waitForFunction(()=>document.querySelector("#app")&&!document.querySelector(".skeleton")&&!document.querySelector("#app").hidden)};
+ await p.goto("https://localhost:18443/healthz");
  await p.goto("https://localhost:18443/");await p.getByLabel("Логин").fill("a");await p.getByLabel("Пароль").fill("test-demo-password-A1");await button("Войти").click();
  await p.getByRole("combobox",{name:"Организация"}).selectOption({label:"A"});await title("Главная");
  await nav("Номенклатура");await title("Номенклатура");
@@ -47,7 +48,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
   await splitter.press("End");await splitter.press("ArrowUp");await splitter.press("ArrowUp");
  }
  const catalogRegion=bulk.getByRole("region",{name:"Номенклатура",exact:true}),selectedRegion=bulk.getByRole("region",{name:"Выбранные позиции",exact:true});
- assert.equal(await catalogRegion.count(),1);assert.equal(await selectedRegion.count(),1);assert.equal(await bulk.getByRole("button",{name:"Найти",exact:true}).count(),0);
+ assert.equal(await catalogRegion.count(),1);assert.equal(await selectedRegion.count(),1);assert.equal(await catalogRegion.getByRole("heading",{name:"Номенклатура",exact:true}).count(),1);assert.equal(await selectedRegion.getByRole("heading",{name:"Выбранные позиции",exact:true}).count(),1);assert.equal(await bulk.getByRole("button",{name:"Найти",exact:true}).count(),0);
  for(const size of ["100","125"])for(const width of [320,390,720,1440]){
   await p.evaluate(size=>{document.documentElement.dataset.miniSize=size},size);
   await p.setViewportSize({width,height:width>=720?900:width===320?780:844});const metrics=await bulk.evaluate(d=>({w:innerWidth,rect:d.getBoundingClientRect().toJSON(),over:d.scrollWidth>d.clientWidth+1,b:[...d.querySelectorAll("button,input")].map(x=>x.getBoundingClientRect().toJSON())}));
@@ -55,6 +56,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
   assert.ok(metrics.b.every(r=>r.left>=0&&r.right<=width+1),JSON.stringify(metrics));
   const layout=await bulk.evaluate(d=>{const a=d.querySelector(".bulk-catalog-panel"),b=d.querySelector(".bulk-selected-panel"),f=d.querySelector(".bulk-catalog-footer"),scrolls=[d.querySelector(".bulk-catalog-scroll"),d.querySelector(".bulk-selected-results")];return {a:a.getBoundingClientRect().toJSON(),b:b.getBoundingClientRect().toJSON(),f:f.getBoundingClientRect().toJSON(),overflow:scrolls.map(x=>getComputedStyle(x).overflowY)}});
   assert.ok(layout.a.bottom<=layout.b.top+1&&layout.b.bottom<=layout.f.top+1&&layout.a.width===layout.b.width&&layout.f.bottom<=(width>=720?901:width===320?781:845),JSON.stringify(layout));assert.deepEqual(layout.overflow,["auto","auto"]);
+  const styling=await bulk.evaluate(d=>[d.querySelector(".bulk-catalog-panel"),d.querySelector(".bulk-selected-panel")].map(n=>({border:parseFloat(getComputedStyle(n).borderTopWidth),radius:parseFloat(getComputedStyle(n).borderTopLeftRadius),bg:getComputedStyle(n).backgroundColor,head:getComputedStyle(n.querySelector("header")).backgroundColor})));assert.ok(styling.every(n=>n.border>=1&&n.radius>0&&n.bg!==n.head),JSON.stringify(styling));
  }
  await p.evaluate(()=>{document.documentElement.dataset.miniSize="100"});await p.setViewportSize({width:390,height:844});
  const search=bulk.getByRole("searchbox",{name:"Поиск по номенклатуре"});
@@ -62,6 +64,11 @@ if(engine===chromium)options.args=["--no-sandbox"];
  const row=bulk.locator(".bulk-catalog-row").filter({hasText:item});await row.waitFor();
  const position=p.getByRole("dialog",{name:"Добавление позиции"});
  async function openPosition(name){await bulk.getByRole("button",{name:"Добавить "+name,exact:true}).click();await position.waitFor();return position}
+ const nativeBack=async()=>{await p.waitForFunction(()=>history.state?.slot==="guard"&&!busy&&!foregroundCheck&&!foregroundGate);await p.evaluate(()=>history.back())};
+ // Actual same-document popstate through the opened position and bulk dialogs.
+ await openPosition(item);await nativeBack();await position.waitFor({state:"detached"});assert.ok(await bulk.isVisible());
+ await nativeBack();await bulk.waitFor({state:"detached"});await title("Новый счёт");assert.equal(posts.length,0);
+ await button("Подбор").click();await bulk.locator(".bulk-catalog-row").filter({hasText:item}).waitFor();await search.fill("мОн-123");await row.waitFor();
  async function selectPosition(name,q,price=null){const d=await openPosition(name);await d.getByRole("textbox",{name:"Количество "+name,exact:true}).fill(q);if(price!==null)await d.getByRole("textbox",{name:"Цена "+name,exact:true}).fill(price);await button("Добавить",d).click();await d.waitFor({state:"detached"})}
  await selectPosition(item,"3","1200,50");
  if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/bulk-"+(process.env.MINI_BROWSER||"chromium")+".png"});
@@ -145,6 +152,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
  await button("Готово",edit).click();await edit.waitFor({state:"detached"});
  assert.match(await first.locator(".line-amount").innerText(),/31,5/);
  p.once("dialog",d=>d.dismiss());await button("Назад").click();assert.equal(await first.locator("input[name^=name]").inputValue(),item);
+ p.once("dialog",d=>d.dismiss());await nativeBack();await title("Новый счёт");assert.equal(await first.locator("input[name^=name]").inputValue(),item);
  assert.equal(posts.length,0);
  // Actual server receives milliquantity integers unchanged and computes the same rounded row sum.
  await p.locator('select[name="party"]').selectOption({label:buyer});
@@ -154,6 +162,11 @@ if(engine===chromium)options.args=["--no-sandbox"];
  assert.deepEqual(draftPayload.invoice.lines.map(l=>l.qty),[3000,230,5,5]);
  assert.equal((await result.json()).total,94002);
  await p.getByText("Сохранено",{exact:true}).waitFor();
+ await title("Счета");const postCount=posts.length;await nativeBack();await title("Главная");assert.equal(posts.length,postCount);
+ await p.waitForFunction(()=>!busy&&!foregroundCheck&&!foregroundGate);await p.evaluate(()=>history.back());
+ await p.waitForFunction(()=>history.state?.slot==="base"||location.pathname==="/healthz");
+ if(!p.url().endsWith('/healthz')){const left=p.waitForURL('**/healthz');await p.evaluate(()=>history.back());await left}
+ assert.ok(p.url().endsWith('/healthz'),"Back from root must not trap the user");
  assert.deepEqual(errors,[]);
 
  console.log("CATALOG_PICKER_BROWSER_OK: quantity/price modal, real keyboard fractional 0,23 and 0.23, exact rounded row sums, 320/390/Fold 100/125%, cancellation and invalid guard, real draft POST exact milliunits");
