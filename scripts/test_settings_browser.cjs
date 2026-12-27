@@ -18,7 +18,7 @@ if(engine===chromium)options.args=['--no-sandbox'];
  const after=await d.locator('.settings-entry').boundingBox();assert.ok(Math.abs(after.y-fixed.y)<=1);
  await b('Настройки',d).click();await h('Настройки');
  const installedVersion=await p.evaluate(async()=>{const r=await fetch('/healthz',{cache:'no-store'});return (await r.json()).version});
- assert.equal(installedVersion,'0.1.1-alpha20');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
+ assert.equal(installedVersion,'0.1.1-alpha21');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
  assert.equal(await b('Сотрудники и доступ').count(),0);assert.equal(await b('Организации и аккаунт').count(),0);assert.equal(await b('Управление платформой').count(),0);assert.equal(await b('Обновления').count(),0);
  await b('Реквизиты организации').click();await h('Реквизиты');
  const field=p.getByLabel('Наименование',{exact:true});await field.fill('Unsaved synthetic organization');
@@ -31,6 +31,31 @@ if(engine===chromium)options.args=['--no-sandbox'];
  // The platform owner (legacy root b), not organization owner a, can request a host update.
  await p.getByLabel('Логин').fill('b');await p.getByLabel('Пароль').fill('test-demo-password-B2');await b('Войти').click();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'B'});await h('Главная');
  d=await drawer();await b('Настройки',d).click();await h('Настройки');await b('Обновления').click();await h('Обновления');await p.getByText('Доступно обновление',{exact:true}).waitFor();
+
+ // Native replaceChildren coerces null into a text node; check the rendered DOM
+ // with real Chromium and WebKit for each state before proceeding to real requests.
+ const statusPath='**/api/v1/updates';
+ const initial=await p.evaluate(async()=>await(await fetch('/api/v1/updates',{cache:'no-store'})).json());
+ let simulated;
+ const routeStatus=async r=>r.request().method()==='GET'?r.fulfill({json:simulated}):r.continue();
+ await p.route(statusPath,routeStatus);
+ for(const [state,pending,stale,label] of [
+  ['unconfigured',false,false,'Обновлятор ещё не подключён'],['unavailable',false,false,'Состояние недоступно'],
+  ['ready',false,false,'Готов к проверке'],['checking',false,false,'Идёт проверка'],
+  ['available',false,true,'Доступно обновление'],['held',false,false,'Установка приостановлена'],
+  ['error',false,false,'Не удалось завершить обновление'],['applying',false,false,'Идёт установка'],
+  ['ready',true,false,'Запрос принят'],['updated',false,false,'Обновление установлено'],
+  ['up_to_date',false,false,'Установлена последняя версия'],['available',false,false,'Доступно обновление']
+ ]){
+  simulated={...initial,state,pending,stale,configured:state!=='unconfigured',can_check:!pending&&!['checking','applying','unconfigured','unavailable'].includes(state),can_apply:state==='available'&&!stale&&!pending};
+  await b('Обновить статус').click();await p.locator('.update-state').filter({hasText:label}).waitFor();await h('Обновления');
+  const rawText=await p.locator('.update-panel').evaluate(n=>Array.from(n.childNodes).filter(x=>x.nodeType===3).map(x=>x.textContent).join(''));
+  assert.equal(rawText,'',state+' has unexpected literal text nodes');
+  assert.equal(await p.locator('.update-changes').count(),state==='available'&&!stale?1:0,state);
+  assert.equal(await b('Обновить').isEnabled(),simulated.can_apply,state);
+  if(state==='unconfigured')await p.getByText('Нужно один раз подключить проверяемый публичный канал обновлений на сервере.',{exact:true}).waitFor();
+ }
+ await p.unroute(statusPath,routeStatus);await b('Обновить статус').click();await h('Обновления');
  assert.equal(await b('Проверить').isEnabled(),true);assert.equal(await b('Обновить').isEnabled(),true);
  const approved=await p.evaluate(async()=>await(await fetch('/api/v1/updates',{cache:'no-store'})).json());assert.ok(approved.request_id);await p.getByText('Синтетическое исправление <b>текст</b>',{exact:true}).waitFor();assert.equal(await p.locator('.update-changes li b').count(),0);
  for(const width of [320,390,720]){await p.setViewportSize({width,height:780});const m=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(m.scroll<=m.w+1,JSON.stringify(m))}

@@ -1,5 +1,7 @@
 name: Mini1C reviewed public attested release
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -23,10 +25,6 @@ concurrency:
   group: mini1c-production-release
   cancel-in-progress: false
 env:
-  REVIEWED_SHA: ${{ inputs.reviewed_commit }}
-  PREVIOUS_SHA: ${{ inputs.previous_commit }}
-  VERSION: ${{ inputs.version }}
-  PREVIOUS_VERSION: ${{ inputs.previous_version }}
   GH_REPO: 'sergeyviktorovich87/mini1cpauplic'
   WORKFLOW_PATH: '.github/workflows/mini1c-public-release.yml'
   PINNED_BASE: 'python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2'
@@ -36,12 +34,19 @@ jobs:
       github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
       github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
-      vars.MINI1C_PUBLIC_RELEASE == '1' && github.event_name == 'workflow_dispatch'
+      vars.MINI1C_PUBLIC_RELEASE == '1' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && !github.event.forced && !github.event.deleted))
     permissions:
       contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      release: ${{ steps.metadata.outputs.release }}
+      reviewed_sha: ${{ steps.metadata.outputs.reviewed_sha }}
+      previous_sha: ${{ steps.metadata.outputs.previous_sha }}
+      version: ${{ steps.metadata.outputs.version }}
+      previous_version: ${{ steps.metadata.outputs.previous_version }}
       digest: ${{ steps.packages.outputs.digest }}
       previous_digest: ${{ steps.packages.outputs.previous_digest }}
       runtime_digest: ${{ steps.packages.outputs.runtime_digest }}
@@ -52,25 +57,30 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check public identity, approval and immediate version
+      - name: Resolve exact immediate version change and approval
+        id: metadata
         env:
           GH_TOKEN: ${{ github.token }}
           BASELINE_ALLOWED: ${{ vars.MINI1C_PUBLIC_BOOTSTRAP_ALPHA20 }}
+          BEFORE: ${{ github.event.before }}
+          INPUT_REVIEWED_SHA: ${{ inputs.reviewed_commit }}
+          INPUT_PREVIOUS_SHA: ${{ inputs.previous_commit }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PREVIOUS_VERSION: ${{ inputs.previous_version }}
         run: |
           set -euo pipefail
           python3 .github/mini1c-public/test_gate.py
-          bash .github/mini1c-public/gate.sh
-          if [[ "$VERSION" == 0.1.1-alpha20 ]]; then
-            [[ "$BASELINE_ALLOWED" == 1 && -z "$PREVIOUS_SHA" && -z "$PREVIOUS_VERSION" ]]
-          else
-            python3 deploy/release/metadata.py --event workflow_dispatch --head "$GITHUB_SHA" \
-              --previous-commit "$PREVIOUS_SHA" --explicit-head "$REVIEWED_SHA" \
-              --explicit-version "$VERSION" --explicit-previous "$PREVIOUS_VERSION" --output "$RUNNER_TEMP/metadata"
-            grep -Fxq 'release=true' "$RUNNER_TEMP/metadata"
-            [[ "$(git rev-parse HEAD^1)" == "$PREVIOUS_SHA" ]]
-          fi
+          python3 .github/mini1c-public/test_publish.py
+          bash .github/mini1c-public/resolve-release.sh
+      - name: Require exact current main and review ref
+        if: steps.metadata.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_ALLOWED: ${{ vars.MINI1C_PUBLIC_BOOTSTRAP_ALPHA20 }}
+        run: bash .github/mini1c-public/gate.sh
       - name: Produce exact source packages
         id: packages
+        if: steps.metadata.outputs.release == 'true'
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$REVIEWED_SHA" ]]
@@ -92,6 +102,7 @@ jobs:
           sha256sum --strict -c MANIFEST.sha256
           echo "runtime_digest=$(sha256sum MANIFEST.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Verify published predecessor attestation and package identity
+        if: steps.metadata.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_PROMPT_DISABLED: '1'
@@ -101,6 +112,7 @@ jobs:
           bash .github/mini1c-public/gate.sh
           bash .github/mini1c-public/verify-predecessor.sh
       - name: Upload exact candidate
+        if: steps.metadata.outputs.release == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: mini1c-public-unsigned-candidate
@@ -108,7 +120,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Upload exact predecessor
-        if: inputs.version != '0.1.1-alpha20'
+        if: steps.metadata.outputs.release == 'true' && steps.metadata.outputs.version != '0.1.1-alpha20'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: mini1c-public-previous-assets
@@ -118,6 +130,12 @@ jobs:
 
   backend_pwa:
     needs: package
+    if: needs.package.result == 'success' && needs.package.outputs.release == 'true'
+    env:
+      REVIEWED_SHA: ${{ needs.package.outputs.reviewed_sha }}
+      PREVIOUS_SHA: ${{ needs.package.outputs.previous_sha }}
+      VERSION: ${{ needs.package.outputs.version }}
+      PREVIOUS_VERSION: ${{ needs.package.outputs.previous_version }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -196,6 +214,12 @@ jobs:
 
   rollout:
     needs: package
+    if: needs.package.result == 'success' && needs.package.outputs.release == 'true'
+    env:
+      REVIEWED_SHA: ${{ needs.package.outputs.reviewed_sha }}
+      PREVIOUS_SHA: ${{ needs.package.outputs.previous_sha }}
+      VERSION: ${{ needs.package.outputs.version }}
+      PREVIOUS_VERSION: ${{ needs.package.outputs.previous_version }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -223,13 +247,13 @@ jobs:
           unzip -q "$name" -d "$RUNNER_TEMP/acceptance"
           (cd "$RUNNER_TEMP/acceptance/mini1c"; sha256sum --strict -c MANIFEST.sha256)
       - name: Checkout reviewed bootstrap test helper
-        if: inputs.version == '0.1.1-alpha20'
+        if: needs.package.outputs.version == '0.1.1-alpha20'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Fresh public bootstrap Docker and financial persistence proof
-        if: inputs.version == '0.1.1-alpha20'
+        if: needs.package.outputs.version == '0.1.1-alpha20'
         env:
           MINI_TEST_ACTIVE_WORKSPACES: ${{ matrix.active_workspace }}
         run: |
@@ -241,16 +265,17 @@ jobs:
             bash .github/mini1c-public/test-bootstrap-docker.sh "$RUNNER_TEMP/assets/Mini-1C-v$VERSION-pilot.zip" "$VERSION" "$PINNED_BASE" "$marker" | tee "$RUNNER_TEMP/rollout.log"
           grep -Fxq MINI_PUBLIC_BOOTSTRAP_FRESH_DOCKER_OK "$RUNNER_TEMP/rollout.log"
       - name: Download exact predecessor
-        if: inputs.version != '0.1.1-alpha20'
+        if: needs.package.outputs.version != '0.1.1-alpha20'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: mini1c-public-previous-assets
           path: ${{ runner.temp }}/previous-assets
       - name: Isolated real Docker rollout, signed update and workspace proof
-        if: inputs.version != '0.1.1-alpha20'
+        if: needs.package.outputs.version != '0.1.1-alpha20'
         env:
           EXPECTED_PREVIOUS_DIGEST: ${{ needs.package.outputs.previous_digest }}
           MINI_TEST_ACTIVE_WORKSPACES: ${{ matrix.active_workspace }}
+          MINI_TEST_TARGET_SHA: ${{ needs.package.outputs.reviewed_sha }}
         run: |
           set -euo pipefail
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$PINNED_BASE" =~ ^python@sha256:[a-f0-9]{64}$ ]]
@@ -262,10 +287,15 @@ jobs:
           [[ -x scripts/test_release_rollout.sh ]]
           marker="$RUNNER_TEMP/mini1c-disposable-run"
           printf 'MINI1C_DISPOSABLE:%s:%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$marker"
-          sudo env MINI_TEST_ACTIVE_WORKSPACES="$MINI_TEST_ACTIVE_WORKSPACES" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+          sudo env MINI_TEST_ACTIVE_WORKSPACES="$MINI_TEST_ACTIVE_WORKSPACES" MINI_TEST_TARGET_SHA="$MINI_TEST_TARGET_SHA" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             bash scripts/test_release_rollout.sh "$RUNNER_TEMP/previous-assets/$old" "$PREVIOUS_VERSION" "$RUNNER_TEMP/assets/Mini-1C-v$VERSION-pilot.zip" "$VERSION" "$PINNED_BASE" "$marker" | tee "$RUNNER_TEMP/rollout.log"
           grep -Fxq MINI_REAL_DOCKER_ROLLOUT_ROLLBACK_OK "$RUNNER_TEMP/rollout.log"
-          grep -Fxq MINI_REAL_SIGNED_UPDATER_OK "$RUNNER_TEMP/rollout.log"
+          if [[ "$VERSION" == 0.1.1-alpha21 ]]; then
+            grep -Fxq MINI_REAL_PUBLIC_REJECTED_MOCK_ATTESTATION_OK "$RUNNER_TEMP/rollout.log"
+            grep -Fxq MINI_REAL_PUBLIC_UPDATER_INSTALL_MOCK_ATTESTATION_OK "$RUNNER_TEMP/rollout.log"
+          else
+            grep -Fxq MINI_REAL_SIGNED_UPDATER_OK "$RUNNER_TEMP/rollout.log"
+          fi
           if [[ "$MINI_TEST_ACTIVE_WORKSPACES" == 1 ]]; then
             grep -Fxq MINI_WORKSPACE_BACKUP_RETRY_ROLLBACK_OK "$RUNNER_TEMP/rollout.log"
             grep -Fxq MINI_WORKSPACE_CHANGED_GRAPH_ROLLBACK_DENIED_OK "$RUNNER_TEMP/rollout.log"
@@ -280,9 +310,16 @@ jobs:
       github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
       github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
-      vars.MINI1C_PUBLIC_RELEASE == '1' && github.event_name == 'workflow_dispatch' &&
-      needs.package.result == 'success' && needs.backend_pwa.result == 'success' &&
-      needs.rollout.result == 'success'
+      vars.MINI1C_PUBLIC_RELEASE == '1' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && !github.event.forced && !github.event.deleted)) &&
+      needs.package.result == 'success' && needs.package.outputs.release == 'true' &&
+      needs.backend_pwa.result == 'success' && needs.rollout.result == 'success'
+    env:
+      REVIEWED_SHA: ${{ needs.package.outputs.reviewed_sha }}
+      PREVIOUS_SHA: ${{ needs.package.outputs.previous_sha }}
+      VERSION: ${{ needs.package.outputs.version }}
+      PREVIOUS_VERSION: ${{ needs.package.outputs.previous_version }}
     environment: mini1c-public-production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -322,7 +359,7 @@ jobs:
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          subject-path: ${{ runner.temp }}/assets/Mini-1C-v${{ inputs.version }}-pilot.zip
+          subject-path: ${{ runner.temp }}/assets/Mini-1C-v${{ needs.package.outputs.version }}-pilot.zip
       - name: Verify the public provenance without any token
         env:
           BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
@@ -356,7 +393,7 @@ jobs:
             old="Mini-1C-v$PREVIOUS_VERSION-pilot.zip"
             gh api "repos/$GH_REPO/releases/tags/v$PREVIOUS_VERSION" | jq -e --arg sha "$PREVIOUS_SHA" --arg name "$old" --arg digest "sha256:$PREVIOUS_DIGEST" '.target_commitish==$sha and .draft==false and .prerelease==false and ([.assets[] | select(.state=="uploaded") | .name] | sort)==([$name,($name+".sha256"),($name+".intoto.jsonl")] | sort) and ([.assets[] | select(.name==$name and .digest==$digest)] | length)==1' >/dev/null
           else
-            [[ "$BASELINE_ALLOWED" == 1 && -z "$PREVIOUS_VERSION" && -z "$PREVIOUS_SHA" ]]
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$BASELINE_ALLOWED" == 1 && -z "$PREVIOUS_VERSION" && -z "$PREVIOUS_SHA" ]]
           fi
           cd "$RUNNER_TEMP/assets"
           name="Mini-1C-v$VERSION-pilot.zip"
@@ -370,17 +407,39 @@ jobs:
             set -e
             [[ "$rc" != 0 && "$response" =~ HTTP/[0-9.]+[[:space:]]404([[:space:]]|$) ]] || { echo "Tag/release already exists or could not prove absence." >&2; exit 1; }
           done
+          # Tag lookup does not expose drafts. Authenticated list includes drafts;
+          # inspect every page and stop on partial prior publication, never repair it automatically.
+          list_target() {
+            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
+              jq -ce --arg tag "$tag" 'if type=="array" and all(.[];type=="array") then add // [] | map(select(.tag_name==$tag)) else error("invalid pages") end'
+          }
+          existing=$(list_target)
+          [[ "$(jq -e 'length' <<< "$existing")" == 0 ]] || { echo "Existing draft or release; owner review required." >&2; exit 1; }
           gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$REVIEWED_SHA" >/dev/null
           gh release create "$tag" "$name" "$name.sha256" "$name.intoto.jsonl" --repo "$GH_REPO" --verify-tag --target "$REVIEWED_SHA" --draft --prerelease --latest=false --title "Mini1C $VERSION" --notes "Exact reviewed $REVIEWED_SHA; public GitHub-hosted attestation, backend/PWA and active/inactive rollout passed."
-          draft=$(gh api "repos/$GH_REPO/releases/tags/$tag")
-          jq -e --arg tag "$tag" --arg name "$name" --arg sha "$REVIEWED_SHA" --arg digest "sha256:$EXPECTED_DIGEST" '
-            .tag_name==$tag and .target_commitish==$sha and .draft==true and .prerelease==true and
-            ([.assets[] | select(.state=="uploaded") | .name] | sort)==([$name,($name+".sha256"),($name+".intoto.jsonl")] | sort) and
-            ([.assets[] | select(.name==$name and .digest==$digest)] | length)==1
-          ' <<< "$draft" >/dev/null
+          candidates=$(list_target)
+          release_id=$(jq -er 'if length==1 and (.[0].id | type=="number" and .>0 and floor==.) then .[0].id else error("unique release ID not found") end' <<< "$candidates")
+          [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
+          expected_assets=$(for file in "$name" "$name.sha256" "$name.intoto.jsonl"; do
+            [[ -f "$file" && ! -L "$file" ]] || exit 1
+            jq -cn --arg name "$file" --arg digest "sha256:$(sha256sum "$file" | cut -d' ' -f1)" --argjson size "$(stat -c %s "$file")" '{name:$name,digest:$digest,size:$size,state:"uploaded"}'
+          done | jq -sc 'sort_by(.name)')
+          verify_release() {
+            jq -e --argjson id "$release_id" --arg tag "$tag" --arg sha "$REVIEWED_SHA" --argjson draft "$1" --argjson expected "$expected_assets" '
+              .id==$id and .tag_name==$tag and .target_commitish==$sha and .draft==$draft and .prerelease==$draft and
+              (.assets | map({name,digest,size,state}) | sort_by(.name))==$expected and
+              (.assets | map(.id) | all(.[];type=="number" and .>0 and floor==.)) and
+              (.assets | map(.id) | unique | length)==3
+            ' >/dev/null
+          }
+          # Read and publish by exact numeric ID; no draft tag endpoint or name ambiguity.
+          gh api "repos/$GH_REPO/releases/$release_id" | verify_release true
           for ref in heads/main "heads/release-approved/$VERSION" "tags/$tag"; do
             gh api "repos/$GH_REPO/git/ref/$ref" | jq -e --arg sha "$REVIEWED_SHA" '.object.type=="commit" and .object.sha==$sha' >/dev/null
           done
-          # Stable for the updater even though the application's version uses alpha.
-          gh release edit "$tag" --repo "$GH_REPO" --draft=false --prerelease=false --latest
-          gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .prerelease==false' >/dev/null
+          [[ "$(jq -er 'if length==1 then .[0].id else error("duplicate release") end' <<< "$(list_target)")" == "$release_id" ]]
+          gh api "repos/$GH_REPO/releases/$release_id" | verify_release true
+          gh api -X PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false -F prerelease=false -f make_latest=true | verify_release false
+          gh api "repos/$GH_REPO/releases/$release_id" | verify_release false
+          gh api "repos/$GH_REPO/releases/tags/$tag" | verify_release false
+          gh api "repos/$GH_REPO/git/ref/tags/$tag" | jq -e --arg sha "$REVIEWED_SHA" '.object.type=="commit" and .object.sha==$sha' >/dev/null

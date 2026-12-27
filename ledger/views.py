@@ -118,4 +118,4 @@ def health(request):
             c.execute("SELECT 1 FROM django_migrations WHERE app=%s AND name=%s",["ledger","0015_passkeyaccount_passkey_passkeychallenge"])
             if c.fetchone() is None:return reply({"status":"unavailable"},503)
     except Exception:return reply({"status":"unavailable"},503)
-    return reply({"status":"ok","service":"Mini1C","version":"0.1.1-alpha20"})
+    return reply({"status":"ok","service":"Mini1C","version":"0.1.1-alpha21"})
