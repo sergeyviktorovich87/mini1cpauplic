@@ -9,7 +9,7 @@ const engine=process.env.MINI_BROWSER==='webkit'?webkit:chromium,opts={headless:
  await b('Открыть меню').click();await b('Счета',p.getByRole('dialog',{name:'Меню'})).click();await ready('Счета');await b('Новый счёт').click();await ready('Новый счёт');
  await p.locator('select[name="party"]').selectOption({label:'Покупатель'});await p.getByLabel('Номер (пусто — автоматически)',{exact:true}).fill('91');
  await b('Добавить').click();const line=p.getByRole('dialog',{name:'Новая позиция'});await line.waitFor();await line.getByLabel('Позиция',{exact:true}).fill('Синтетические работы 2025');await line.getByLabel('Цена, ₽',{exact:true}).fill('120');await b('Готово',line).click();await line.waitFor({state:'detached'});
- const terms=async()=>{await p.getByRole('tab',{name:'Условия'}).click();const vat=p.locator('select[name="vat"]');assert.ok(await vat.isVisible());return vat};
+ const terms=async()=>{await p.getByRole('heading',{name:'Условия оплаты',exact:true}).waitFor();const vat=p.locator('select[name="vat"]');assert.ok(await vat.isVisible());return vat};
  let vat=await terms();assert.equal(await vat.inputValue(),'none');await vat.selectOption('20');assert.match(await vat.locator('option:checked').textContent(),/20%.*до 2026/);
  for(const width of [320,390,720]){await p.setViewportSize({width,height:844});assert.ok(await vat.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=0))}
  let pending=response('/drafts');await b('Сохранить черновик').click();let r=await pending;assert.equal(r.status(),201);assert.equal(r.request().postDataJSON().invoice.vat,'20');assert.equal((await r.json()).vat_total,2000);await ready('Счета');
