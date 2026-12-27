@@ -32,7 +32,7 @@ flock -n 9 || die 'deployment lock in use'
 [[ ! -L mini.env && -f mini.env && ! -L state && -d state && ! -L backups && -d backups ]] || die 'unexpected installation paths'
 tag=$(sed -n 's/^MINI_IMAGE=//p' .env)
 case "$tag" in
- mini1c:0.1.1-alpha20|mini1c:0.1.1-alpha21|mini1c:0.1.1-alpha22|mini1c:0.1.1-alpha23) version=${tag#mini1c:} ;;
+ mini1c:0.1.1-alpha20|mini1c:0.1.1-alpha21|mini1c:0.1.1-alpha22|mini1c:0.1.1-alpha23|mini1c:0.1.1-alpha24) version=${tag#mini1c:} ;;
  *) die 'install reviewed workspace-aware release with verified active-workspace upgrade and rollback first' ;;
 esac
 if grep -Fq MINI_WORKSPACES_ENABLED mini.env;then

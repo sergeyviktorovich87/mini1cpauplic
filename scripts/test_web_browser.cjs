@@ -35,6 +35,7 @@ try{
  const buyer="Тестовый покупатель с очень длинным названием русской организации без сокращений";
  await p.getByLabel("Название",{exact:true}).fill(buyer);await button("Сохранить").click();await p.getByText("Сохранено",{exact:true}).waitFor();await p.getByText(buyer,{exact:true}).waitFor();await layout();
  await nav("Счета");await guard("Счета");await button("Новый счёт").click();await guard("Новый счёт");
+ for(const h of ["Реквизиты счёта","Товары и услуги","Условия оплаты"])assert.ok(await p.getByRole("heading",{name:h,exact:true}).isVisible());assert.equal(await p.locator(".invoice-editor-tabs").count(),0);assert.match(await p.locator(".mini-mobilebar.invoice-mobile-header").innerText(),/Новый счёт[\s\S]*Черновик/);if(await p.evaluate(()=>orgDemo===true))assert.match(await p.locator(".mini-mobilebar.invoice-mobile-header .mobile-brand span").textContent(),/^ДЕМО · /);assert.ok(await p.locator("select[name=vat]").isVisible() && await p.locator("input[name=due]").isVisible());
  const party=p.locator('select[name="party"]');
  assert.equal(await party.count(),1);
  assert.equal(await party.evaluate(n=>Array.from(n.labels||[]).some(l=>Array.from(l.childNodes).some(t=>t.nodeType===3&&t.textContent.trim()==="Контрагент"))),true);
@@ -45,6 +46,17 @@ try{
  await p.getByLabel("Цена, ₽",{exact:true}).fill("1234.56");await layout();if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/line-"+(process.env.MINI_BROWSER||"chromium")+".png"});await button("Готово",edit).click();await edit.waitFor({state:"detached"});await layout();
  for(const width of [390,1440,320]){await p.setViewportSize({width,height:844});await layout();await dockLayout();if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/invoice-"+(process.env.MINI_BROWSER||"chromium")+"-"+width+".png"})}
  await screenSet("invoice-editor");
+ const approvedAppearance=await p.evaluate(()=>({theme:document.documentElement.dataset.miniTheme,accent:document.documentElement.dataset.miniAccent,size:document.documentElement.dataset.miniSize}));
+ for(const theme of ["light","dark"])for(const size of ["100","125"])for(const width of [320,390,720,1440]){
+  await p.setViewportSize({width,height:width>=720?900:width===320?780:844});await p.evaluate(({theme,size})=>Object.assign(document.documentElement.dataset,{miniTheme:theme,miniAccent:"blue",miniSize:size}),{theme,size});await layout();
+  const heading=p.getByRole("heading",{name:"Новый счёт",exact:true});assert.equal(await heading.count(),1);assert.ok(await heading.isVisible());const headingBox=await heading.boundingBox();assert.ok(headingBox&&headingBox.width>=60&&headingBox.height>=16,JSON.stringify(headingBox));
+  const panels=await p.locator('.invoice-editor-panel').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return {top:b.top,bottom:b.bottom,border:parseFloat(getComputedStyle(n).borderTopWidth),background:getComputedStyle(n).backgroundColor,heading:getComputedStyle(n.querySelector('.invoice-panel-heading')).backgroundColor}}));
+  assert.equal(panels.length,3);assert.ok(panels.every((n,i)=>n.border>=1&&n.background!==n.heading&&(i===0||n.top>=panels[i-1].bottom+6)),JSON.stringify(panels));
+  const dateGeo=await p.evaluate(()=>{const box=name=>document.querySelector('.strict-invoice [name="'+name+'"]').getBoundingClientRect().toJSON();return {num:box('number'),date:box('date'),due:box('due'),vat:box('vat')}});if(size==="125"&&width<=360){for(const [a,b] of [[dateGeo.num,dateGeo.date],[dateGeo.due,dateGeo.vat]])assert.ok(Math.abs(a.x-b.x)<=1&&b.top>=a.bottom+3&&Math.abs(a.width-b.width)<=1&&a.width>=220&&b.width>=220,JSON.stringify(dateGeo))}else{assert.ok(dateGeo.date.left>=dateGeo.num.right+3&&dateGeo.vat.left>=dateGeo.due.right+3,JSON.stringify(dateGeo))}
+  await p.locator('input[name=due]').scrollIntoViewIfNeeded();const box=await p.locator('input[name=due]').boundingBox();assert.ok(box&&box.width>0);await p.locator('select[name=vat]').scrollIntoViewIfNeeded();await p.locator('input[name=due]').click({trial:true});await p.locator('select[name=vat]').click({trial:true});
+  if(size==="125"&&process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/invoice-editor-"+theme+"-"+(process.env.MINI_BROWSER||"chromium")+"-"+width+"-125.png",fullPage:true});
+ }
+ await p.evaluate(a=>Object.assign(document.documentElement.dataset,{miniTheme:a.theme,miniAccent:a.accent,miniSize:a.size}),approvedAppearance);
  // CSS-only real-browser checks at both supported color/scale extremes; the appearance suite separately tests persistence.
  const appearance=await p.evaluate(()=>({theme:document.documentElement.dataset.miniTheme,accent:document.documentElement.dataset.miniAccent,size:document.documentElement.dataset.miniSize}));
  await p.setViewportSize({width:390,height:844});await p.evaluate(()=>{Object.assign(document.documentElement.dataset,{miniTheme:"dark",miniAccent:"blue",miniSize:"100"})});await layout();await dockLayout();

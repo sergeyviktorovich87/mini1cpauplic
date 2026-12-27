@@ -16,7 +16,7 @@ function rendered(n){return n instanceof Node?n.children.map(rendered).join(" ")
 function all(n,tag){return n instanceof Node?[...(n.tagName===tag?[n]:[]),...n.children.flatMap(c=>all(c,tag))]:[]}
 (async()=>{
  for(const [state,pending,stale] of [["unconfigured",false,false],["unavailable",false,false],["ready",false,false],["checking",false,false],["available",false,false],["available",false,true],["ready",true,false],["applying",false,false],["up_to_date",false,false],["updated",false,false],["held",false,false],["error",false,false]]){
-  ctx.response={state,pending,stale,configured:state!=="unconfigured",auto_enabled:true,current_version:"0.1.1-alpha22",available:"0.1.1-alpha23",checked_at:"2026-12-27T05:00:00Z",can_check:!pending,can_apply:state==="available"&&!pending&&!stale,changes:["Синтетическое исправление"]};
+  ctx.response={state,pending,stale,configured:state!=="unconfigured",auto_enabled:true,current_version:"0.1.1-alpha23",available:"0.1.1-alpha24",checked_at:"2026-12-27T05:00:00Z",can_check:!pending,can_apply:state==="available"&&!pending&&!stale,changes:["Синтетическое исправление"]};
   await e("updatesScreen()");
   const card=all(app,"section")[0];assert.ok(card,state);
   assert.doesNotMatch(rendered(card),/\bnull\b|\bundefined\b/,state+" must not contain coerced optional children");
