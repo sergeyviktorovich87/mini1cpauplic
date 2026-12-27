@@ -240,7 +240,7 @@ function apOpenVerified(){
  controls.append(
   group("Тема",el("div",{class:"appearance-options"},option("theme","light","Светлая"),option("theme","dark","Тёмная"),option("theme","system","Системная"))),
   group("Цвет акцента",el("div",{class:"appearance-swatches"},Object.entries(colorNames).map(([v,l])=>option("accent",v,l,"appearance-swatch",{"data-swatch":v,title:l})))),
-  group("Фон",el("div",{},el("div",{class:"appearance-backgrounds"},option("background","mountains","Горы","appearance-bg-option",{"data-bg":"mountains"}),option("background","plain","Без фона","appearance-bg-option",{"data-bg":"plain"}),option("background","photo","Своё фото","appearance-bg-option",{"data-bg":"photo"})),hint,el("div",{class:"appearance-photo-actions"},replacePhoto,removePhoto),file)),
+  group("Фон",el("div",{},el("div",{class:"appearance-backgrounds"},option("background","mountains","Набережная","appearance-bg-option",{"data-bg":"mountains"}),option("background","plain","Без фона","appearance-bg-option",{"data-bg":"plain"}),option("background","photo","Своё фото","appearance-bg-option",{"data-bg":"photo"})),hint,el("div",{class:"appearance-photo-actions"},replacePhoto,removePhoto),file)),
   range("opacity","Непрозрачность панелей",85,100),range("size","Размер текста",85,125),
   group("Плотность",el("div",{class:"appearance-options"},option("density","normal","Обычная"),option("density","compact","Компактная"))));
  layout.append(controls,preview);
@@ -806,7 +806,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha23"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha24"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -815,12 +815,11 @@ function sideContents(drawer=false){
  const active=!!settingsMode;
  return [
   el("div",{class:"side-scroll"},
-   el("div",{class:"side-brand"},el("img",{src:"/brand.svg",alt:"",width:"40",height:"40"}),el("div",{class:"side-brand-copy"},el("strong",{},"Мини-1С"),el("span",{},"Счёт")),drawer?icoButton("Закрыть меню","close",()=>closeDrawer()):null),
-   el("div",{class:"side-landscape","aria-hidden":"true"}),
+   el("div",{class:"side-brand"},el("img",{src:"/brand.svg",alt:"",width:"40",height:"40"}),el("div",{class:"side-brand-copy"},el("strong",{},"Мини-1С")),drawer?icoButton("Закрыть меню","close",()=>closeDrawer()):null),
    el("div",{class:"org-picker"},workspacesEnabled()&&currentWorkspace()?text(currentWorkspace().name):null,field("Организация",select)),
-   el("nav",{"aria-label":"Документы"},NAV.map(n=>navLink(...n)))),
+   el("nav",{"aria-label":"Документы"},NAV.map((n,i)=>i===4?[el("div",{class:"side-nav-divider","aria-hidden":"true"}),navLink(...n)]:navLink(...n)))),
   el("div",{class:"side-fixed"},el("button",{type:"button",class:"navlink settings-entry"+(active?" on":""),"aria-current":active?"page":null,click:settingsNavigation},icon("gear"),el("span",{},"Настройки"),icon("right")),
-   el("div",{class:"side-bottom"},el("div",{class:"role-mark"},icon("people"),el("div",{},el("b",{},ROLE[org?.role]||"Пользователь"),el("span",{},"Текущий аккаунт")))))
+   el("div",{class:"side-bottom"},el("div",{class:"role-mark"},icon("people"),el("div",{},el("b",{},ROLE[org?.role]||"Пользователь"),el("span",{},"Мой аккаунт")))))
  ]
 }
 function showDrawer(){if(!navigationAllowed()||drawerNode?.open)return;drawerNode=modal("Меню",el("div",{class:"drawer-inner"},sideContents(true)),{drawer:true})}
@@ -837,10 +836,14 @@ function ensureShell(){
 function modeChip(){return orgProfileReady===false?chip("Нет реквизитов","amber"):orgDemo===true?chip("ДЕМО","amber"):orgDemo===false?chip("Рабочая"):null}
 function syncShell(){
  const aside=app.querySelector(".mini-side");if(aside)aside.replaceChildren(...sideContents());
- const bar=app.querySelector(".mini-mobilebar");if(bar)bar.replaceChildren(...[icoButton(subView?"Назад":"Открыть меню",subView?"back":"menu",subView?backToList:showDrawer),el("div",{class:"mobile-brand"},el("b",{},"Счёт"),el("span",{},org.name)),modeChip()].filter(Boolean))
+ const bar=app.querySelector(".mini-mobilebar");if(bar){
+  const invoice=app.querySelector(".strict-invoice"),pageTitle=invoice?app.querySelector("main h1")?.textContent:"Счёт";
+  bar.classList.toggle("invoice-mobile-header",!!invoice);
+  bar.replaceChildren(...[icoButton(subView?"Назад":"Открыть меню",subView?"back":"menu",subView?backToList:showDrawer),el("div",{class:"mobile-brand"},invoice?el("h1",{tabindex:"-1"},pageTitle||"Счёт"):el("b",{},"Счёт"),el("span",{},(invoice&&orgDemo===true?"ДЕМО · ":"")+org.name)),invoice?chip("Черновик","wait"):modeChip()].filter(Boolean))
+ }
 }
 function header(title,desc="",action=null){return el("header",{class:"mini-header"},el("div",{class:"desktop-context"},org.name,modeChip()),el("div",{class:"heading-row"},el("div",{},el("h1",{tabindex:"-1"},title),desc?text(desc):null),action),)}
-function focusHeading(){const h=app.querySelector("main h1");if(h)h.focus({preventScroll:true})}
+function focusHeading(){const mobile=app.querySelector(".mini-mobilebar.invoice-mobile-header h1");const h=mobile?.getClientRects?.().length?mobile:app.querySelector("main h1");if(h)h.focus({preventScroll:true})}
 function pageAction(label,fn,k="plus"){return el("div",{class:"mini-page-action"},primary(label,fn,k))}
 function backToList(){
  if(settingsMode==="child")return settingsNavigation();
@@ -922,7 +925,7 @@ function render(){
  if(tab==="realizations"){renderRealizations(content,data);return}
  if(tab==="home"){
   const action=newInvoiceAction();
-  content.replaceChildren(...[el("div",{class:"work-panorama","aria-hidden":"true"}),header("Главная",monthLabel(month),action),readinessWarning(),homeMonth(),cardSummary(data),el("div",{class:"section-head"},el("h2",{},"Последние счета"),linkButton("Все счета",()=>goto("invoices"),"right")),invoiceRows(data)].filter(Boolean));return
+  content.replaceChildren(...[header("Главная","",action),readinessWarning(),homeMonth(),cardSummary(data),el("div",{class:"section-head"},el("h2",{},"Последние счета"),linkButton("Все счета",()=>goto("invoices"),"right")),invoiceRows(data)].filter(Boolean));return
  }
  const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():canWrite()&&tab!=="profile"&&tab!=="statement-documents"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
  content.replaceChildren(header(head,["invoices","drafts"].includes(tab)?documentCount(data.count)+" · "+monthLabel(month):"",action));
@@ -1370,7 +1373,7 @@ function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  const tableHead=(cls,items)=>el("div",{class:cls,"aria-hidden":"true"},...items.map(([name,css])=>el("span",{class:css},name)));
  const catalogHead=tableHead("bulk-catalog-columns",[["Наименование / код","bulk-head-name"],["Код","bulk-head-code"],["Ед.","bulk-head-unit"],["Цена, ₽","bulk-head-price"],["","bulk-head-action"]]);
  const selectedHead=tableHead("bulk-selected-columns",[["Наименование","bulk-head-name"],["Кол-во","bulk-head-qty"],["Цена, ₽","bulk-head-price"],["Сумма, ₽","bulk-head-amount"]]);
- const upper=el("section",{class:"bulk-catalog-panel",id:"bulk-catalog-pane","aria-label":"Номенклатура"},el("div",{class:"bulk-catalog-tools"},el("div",{class:"catalog-picker-search"},search),controls),catalogHead,el("div",{class:"bulk-catalog-content"},catalogScroll,status));
+ const upper=el("section",{class:"bulk-catalog-panel",id:"bulk-catalog-pane","aria-label":"Номенклатура"},el("header",{class:"bulk-catalog-heading"},el("h3",{},"Номенклатура")),el("div",{class:"bulk-catalog-tools"},el("div",{class:"catalog-picker-search"},search),controls),catalogHead,el("div",{class:"bulk-catalog-content"},catalogScroll,status));
  const lower=el("section",{class:"bulk-selected-panel",id:"bulk-selected-pane","aria-label":"Выбранные позиции"},el("header",{class:"bulk-selected-heading"},el("h3",{},"Выбранные позиции"),selectedCount),selectedHead,selectedRows);
  const splitter=el("div",{class:"bulk-splitter",role:"separator",tabindex:"0","aria-label":"Высота списка номенклатуры","aria-orientation":"horizontal","aria-controls":"bulk-catalog-pane bulk-selected-pane","aria-valuemin":"25","aria-valuemax":"80","aria-valuenow":String(splitRatio)},el("span",{"aria-hidden":"true"}));
  const footer=el("div",{class:"bulk-catalog-footer"},el("div",{class:"bulk-catalog-total"},count,total),apply);
@@ -1387,6 +1390,7 @@ function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  splitter.addEventListener("keydown",e=>{const step={ArrowUp:-5,ArrowDown:5,Home:25-splitRatio,End:80-splitRatio}[e.key];if(step!==undefined){e.preventDefault();setSplit(splitRatio+step)}});
  dialog=modal("Подбор номенклатуры",body);setSplit(splitRatio);
  dialog.classList.add("bulk-catalog-dialog");
+ const titleNode=dialog.querySelector(".modal-head h2");if(titleNode){const titleWrap=el("div",{class:"bulk-modal-title"});titleNode.replaceWith(titleWrap);titleWrap.append(titleNode,el("p",{class:"bulk-catalog-subtitle"},app.querySelector(".invoice-editor-header h1")?.textContent||"Счёт"));}
  dialog.addEventListener("close",()=>{clearTimeout(searchTimer);queuedPage=null;generation++;if(positionDialog?.open)positionDialog.close()});
  trackInvoiceModal(dialog,()=>{if(!dialog.open)return null;const state={page:search.value.trim()===requestedText&&kind===requestedKind?requestedPage:1,query:search.value.trim(),kind,splitRatio,selected:[...selected],scroll:{page:currentPage,query,kind,catalog:catalogScroll.scrollTop||0,selected:selectedRows.scrollTop||0},position:positionDialog?.open?positionState?.():restorePosition};return ()=>{if(!invoiceCatalogCurrent(scope))return false;showInvoiceBulkCatalog(scope,capacity,commit,state);return true}});
  syncAll();requestPage(currentPage,query)
@@ -1486,17 +1490,13 @@ async function invoiceForm(draft){
  d.lines.forEach(add);
  const date=field("Дата",input("date",d.date,"date"));
  const orgName=org.name||workspaceOrganizations().find(o=>o.id===org.id)?.name||"Текущая организация";
- const metadata=el("section",{class:"invoice-meta"},
+ const metadata=el("section",{class:"invoice-meta invoice-editor-panel","aria-labelledby":"invoice-meta-heading"},el("h2",{class:"invoice-panel-heading",id:"invoice-meta-heading"},"Реквизиты счёта"),
   el("div",{class:"invoice-number-date"},fieldText("Номер (пусто — автоматически)","number",d.number||"",false),date),
-  el("div",{class:"invoice-compact-field"},el("span",{},"Организация"),el("strong",{},orgName)),
   field("Контрагент",buyerSelect),
   el("details",{class:"buyer-search"},el("summary",{},"Найти контрагента"),el("div",{class:"searchbar"},queryInput,findButton)),
   fieldText("Договор","contract",d.contract,false));
  metadata.querySelector("[name='number']").placeholder="Авто";
  positionCount=el("span",{class:"invoice-tab-count"},"0");
- const positionsTab=el("button",{type:"button",role:"tab","aria-selected":"true","id":"invoice-tab-positions","aria-controls":"invoice-panel-positions",class:"invoice-tab",click:()=>selectTab(false)},"Товары и услуги",positionCount);
- const termsTab=el("button",{type:"button",role:"tab","aria-selected":"false","id":"invoice-tab-terms","aria-controls":"invoice-panel-terms",tabindex:"-1",class:"invoice-tab",click:()=>selectTab(true)},"Условия");
- const tabs=el("div",{class:"invoice-editor-tabs",role:"tablist","aria-label":"Разделы счёта"},positionsTab,termsTab);
  addButton=el("button",{type:"button",class:"btn primary",click:()=>editLine()},icon("plus"),"Добавить");
  pickButton=el("button",{type:"button",class:"btn soft",click:()=>{if(lines.children.length>=100){alert("Не более 100 позиций");return}showInvoiceBulkCatalog(invoiceCatalogScope(editor,null),100-lines.children.length,items=>{
   if(!validScope()||items.length+lines.children.length>100)return false;
@@ -1506,12 +1506,10 @@ async function invoiceForm(draft){
  })}},icon("box"),"Подбор");
  empty=el("p",{class:"invoice-empty"},"Добавьте позицию вручную или подберите из номенклатуры.");
  const headings=el("div",{class:"invoice-table-head","aria-hidden":"true"},el("span",{},"№"),el("span",{},"Наименование"),el("span",{class:"line-qty"},"Кол-во"),el("span",{class:"line-unit"},"Ед."),el("span",{class:"line-price"},"Цена, ₽"),el("span",{},"Сумма, ₽"));
- const positions=el("section",{class:"invoice-positions",role:"tabpanel",id:"invoice-panel-positions","aria-labelledby":"invoice-tab-positions"},el("div",{class:"invoice-table-toolbar"},addButton,pickButton),el("div",{class:"invoice-table"},headings,lines,empty));
+ const positions=el("section",{class:"invoice-positions invoice-editor-panel","aria-labelledby":"invoice-positions-heading"},el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-positions-heading"},"Товары и услуги"),el("span",{class:"invoice-position-count","aria-live":"polite"},"Позиций: ",positionCount)),el("div",{class:"invoice-table-toolbar"},addButton,pickButton),el("div",{class:"invoice-table"},headings,lines,empty));
  const assetChoices=[["stamp","Печать"],["signature","Подпись"]].map(([kind,label])=>{const current=data.print_assets?.[kind],saved=d.print_assets?.[kind];const select=choice("print_"+kind,[["","Не включать"],...(current?[[current,"Добавить изображение"]]:[]),...(saved&&saved!==current?[[saved,"Устарело — выберите актуальное"]]:[])],saved||"");select.required=false;select.setAttribute("aria-label",label);return field(label,select)});
- const terms=el("section",{class:"invoice-terms",role:"tabpanel",id:"invoice-panel-terms","aria-labelledby":"invoice-tab-terms",hidden:true},field("НДС",choice("vat",["none","0","5","7","10","22","20"].map(v=>[v,v==="none"?"Без НДС":v==="20"?"Включая НДС 20% (реализация до 2026)":"Включая НДС "+v+"%"]),d.vat)),orgDemo===false?el("div",{},text("Изображения в печатной форме (не ЭП)"),assetChoices):null,field("Комментарий",el("textarea",{name:"note",rows:"3",maxlength:"500"},d.note||"")));
- function selectTab(isTerms){positions.hidden=isTerms;terms.hidden=!isTerms;positionsTab.setAttribute("aria-selected",String(!isTerms));termsTab.setAttribute("aria-selected",String(isTerms));positionsTab.setAttribute("tabindex",isTerms?"-1":"0");termsTab.setAttribute("tabindex",isTerms?"0":"-1")}
- tabs.addEventListener("keydown",event=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;event.preventDefault();const isTerms=event.key==="End"||(event.key!=="Home"&&event.target===positionsTab);selectTab(isTerms);(isTerms?termsTab:positionsTab).focus()});
- editor=form([el("div",{class:"editor-main"},metadata,tabs,positions,terms,field("Оплатить до",input("due",d.due,"date")))],f=>{
+ const terms=el("section",{class:"invoice-terms invoice-editor-panel","aria-labelledby":"invoice-terms-heading"},el("h2",{class:"invoice-panel-heading",id:"invoice-terms-heading"},"Условия оплаты"),field("Оплатить до",input("due",d.due,"date")),field("НДС",choice("vat",["none","0","5","7","10","22","20"].map(v=>[v,v==="none"?"Без НДС":v==="20"?"Включая НДС 20% (реализация до 2026)":"Включая НДС "+v+"%"]),d.vat)),orgDemo===false?el("div",{},text("Изображения в печатной форме (не ЭП)"),assetChoices):null,field("Комментарий",el("textarea",{name:"note",rows:"3",maxlength:"500"},d.note||"")));
+ editor=form([el("div",{class:"editor-main"},metadata,positions,terms)],f=>{
   if(draft&&!dirty){alert("Изменений нет. Можно выставить сохранённый черновик.");return}
   if(!lines.children.length)throw Error("Добавьте хотя бы одну позицию");
   const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2)}})};
@@ -1538,7 +1536,8 @@ async function invoiceForm(draft){
  editor.append(dock);
  editor.addEventListener("input",e=>{if(e.target!==queryInput){markDirty();calcPreview()}});
  editor.addEventListener("change",e=>{if(e.target!==queryInput){markDirty();calcPreview()}});
- open(draft?"Черновик":"Новый счёт",editor,draft?"Документ не выставлен":"Черновик · не выставлен",null,false);
+ open(draft?"Черновик":"Новый счёт",editor,orgName,null,false);
+ const editorHeader=editor.previousElementSibling;if(editorHeader?.classList){editorHeader.classList.add("invoice-editor-header");editorHeader.querySelector(".heading-row")?.append(el("span",{class:"mini-chip wait invoice-editor-status"},"Черновик"))}
  activeDirty=()=>dirty||!!invoiceSuspension;updateButtons();calcPreview();
 }
 
@@ -1664,4 +1663,37 @@ window.addEventListener("hashchange",()=>{
 });
 if("serviceWorker" in navigator&&isSecureContext)navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"}).catch(()=>{});
 async function start(){try{readInvitation();await session();await entryScreen()}catch(e){app.replaceChildren(panel(text("Не удалось подключиться к серверу."),button("Повторить",()=>run(start))));throw e}}
+// Keep native PWA Back inside internal screens without serializing any private route/data.
+function installInternalBack(){
+ if(typeof history==='undefined'||typeof MutationObserver!=='function')return;
+ const nonce=String(Date.now())+'-'+Math.random().toString(36).slice(2);
+ const mark=slot=>({mini1cBack:nonce,slot});
+ const ours=(value,slot)=>value?.mini1cBack===nonce&&value?.slot===slot;
+ const target=()=>{
+  const ds=app.querySelectorAll('dialog[open]');
+  if(ds.length)return ()=>{ds[ds.length-1].close()};
+  if(!user||invitationToken)return null;
+  if(settingsOrigin)return ()=>workspaceNavigation(restoreSettingsOrigin);
+  if(org){if(subView||settingsMode)return backToList;if(tab!=='home')return ()=>goto('home');return null}
+  if(!app.querySelector('.org-chooser-scene')&&!app.querySelector('.login-scene'))return ()=>workspaceNavigation(()=>chooseOrg());
+  return null
+ };
+ const needsGuard=()=>!!target()||!!pending||isDirty();
+ const arm=()=>{
+  if(document.hidden||!needsGuard()||ours(history.state,'guard'))return;
+  if(navigator.userActivation&&navigator.userActivation.hasBeenActive!==true)return;
+  try{if(!ours(history.state,'base'))history.replaceState(mark('base'),'');history.pushState(mark('guard'),'')}catch{}
+ };
+ window.addEventListener('popstate',event=>{
+  if(!ours(event.state,'base'))return; // ignore unrelated, forward or old-document entries
+  const action=target();
+  if(!action&&!needsGuard())return; // stable root consumes guard once; next Back is normal
+  arm(); // before asynchronous navigation, protects rapid Back while busy/dirty
+  if(!navigationAllowed())return;
+  if(action)action(); // existing mayLeave checks and modal cancel/close semantics
+ });
+ new MutationObserver(arm).observe(app,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','disabled']});
+ document.addEventListener('visibilitychange',arm);
+}
+installInternalBack();
 run(start);
