@@ -23,7 +23,7 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
  await open();await p.getByText("Подпись · сохранено",{exact:true}).waitFor();await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Главная");
  const fs=require("node:fs/promises");
  const selections=()=>({stamp:p.getByRole("combobox",{name:"Печать",exact:true}),signature:p.getByRole("combobox",{name:"Подпись",exact:true})});
- const openTerms=async()=>{await p.getByRole("tab",{name:"Условия"}).click();const x=selections();assert.ok(await x.stamp.isVisible()&&await x.signature.isVisible());return x};
+ const openTerms=async()=>{await p.getByRole("heading",{name:"Условия оплаты",exact:true}).waitFor();const x=selections();assert.ok(await x.stamp.isVisible()&&await x.signature.isVisible());return x};
  const response=path=>p.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname.endsWith(path));
  async function save(expected,number){
   const res=response("/drafts");await b("Сохранить черновик").click();const r=await res;
