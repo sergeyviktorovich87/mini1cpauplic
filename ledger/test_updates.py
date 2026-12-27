@@ -142,3 +142,55 @@ class UpdatesTests(TestCase):
         self.assertEqual(self.get(self.owner).json()["changes"],[])
         self.status(changes=["bad\x01text"])
         self.assertEqual(self.get(self.owner).json()["state"],"unavailable")
+
+    def advice(self, **changes):
+        status=json.loads((self.root/updates.STATUS).read_text())
+        a={"reason":"GITHUB_RATE_LIMITED","retry_at":int(dt.datetime.now(dt.timezone.utc).timestamp())+120,"checked_at":status["checked_at"],"request_id":status["request_id"],"installed":status["installed"]}
+        a.update(changes)
+        dest=self.root/updates.ADVICE;dest.write_text(json.dumps(a));dest.chmod(0o644)
+        return dest
+
+    def test_rate_advice_owner_gate_and_expiry(self):
+        self.status(state="error",available=None)
+        for reason in sorted(updates.ADVICE_REASONS):
+            with self.subTest(reason=reason):
+                d=self.advice(reason=reason);a=json.loads(d.read_text())
+                p=self.get(self.owner).json()
+                self.assertEqual(p["advice"],{"reason":reason,"retry_at":a["retry_at"]})
+                self.assertEqual(p["state"],"error");self.assertFalse(p["can_check"]);self.assertFalse(p["can_apply"])
+                self.assertEqual(self.post(self.owner,self.b,{"action":"check"}).status_code,409)
+                self.assertEqual(self.post(self.owner,self.b,{"action":"apply","checked_request_id":self.checked_id}).status_code,409)
+                self.assertEqual(self.get(self.ordinary).status_code,403)
+                self.assertEqual(self.post(self.ordinary,self.a,{"action":"check"}).status_code,403)
+        self.assertFalse((self.root/updates.REQUEST).exists())
+        self.advice(retry_at=int(dt.datetime.now(dt.timezone.utc).timestamp())-1)
+        p=self.get(self.owner).json();self.assertNotIn("advice",p);self.assertTrue(p["can_check"]);self.assertFalse(p["can_apply"])
+        self.assertEqual(self.post(self.owner,self.b,{"action":"check"}).status_code,202)
+
+    def test_advice_binding_invalid_values_and_no_remote_text(self):
+        self.status(state="error",available=None)
+        for changes in ({"reason":"UNTRUSTED_SENTINEL"},{"retry_at":True},{"retry_at":10**30},{"retry_at":"123"},{"message":"UNTRUSTED_SENTINEL"},{"request_id":str(uuid4())},{"installed":"0.1.1-alpha17"},{"checked_at":"2026-01-01T00:00:00Z"}):
+            with self.subTest(changes=changes):
+                self.advice(**changes);r=self.get(self.owner);p=r.json()
+                self.assertEqual(p["state"],"error");self.assertNotIn("advice",p);self.assertTrue(p["can_check"]);self.assertFalse(p["can_apply"]);self.assertNotContains(r,"UNTRUSTED_SENTINEL")
+        dest=self.advice();dest.write_text(dest.read_text()[:-1]+',"reason":"GITHUB_RATE_LIMITED"}')
+        self.assertNotIn("advice",self.get(self.owner).json())
+        dest=self.advice();dest.write_text("x"*(updates.ADVICE_BYTES+1));self.assertNotIn("advice",self.get(self.owner).json())
+        self.advice();prior=json.loads((self.root/updates.STATUS).read_text());self.status(state="ready",available=None,checked_at=prior["checked_at"])
+        p=self.get(self.owner).json();self.assertNotIn("advice",p);self.assertTrue(p["can_check"])
+        self.status();p=self.get(self.owner).json();self.assertNotIn("advice",p);self.assertTrue(p["can_apply"])
+
+    def test_advice_file_owner_permissions_links_fifo(self):
+        self.status(state="error",available=None)
+        dest=self.advice()
+        for mode in (0o600,0o640,0o666):
+            dest.chmod(mode);self.assertNotIn("advice",self.get(self.owner).json())
+        dest.chmod(0o644);alias=self.root/"advice-link";os.link(dest,alias);self.assertNotIn("advice",self.get(self.owner).json());alias.unlink()
+        trusted_status=json.loads((self.root/updates.STATUS).read_text());fd=os.open(self.root,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            with patch.object(updates,"STATUS_UID",999999):self.assertIsNone(updates._read_advice(fd,trusted_status))
+        finally:os.close(fd)
+        dest.unlink();dest.symlink_to("/etc/passwd");self.assertNotIn("advice",self.get(self.owner).json());self.assertTrue(dest.is_symlink())
+        dest.unlink();os.mkfifo(dest);self.assertNotIn("advice",self.get(self.owner).json());dest.unlink()
+        self.assertTrue(self.get(self.owner).json()["can_check"])
+

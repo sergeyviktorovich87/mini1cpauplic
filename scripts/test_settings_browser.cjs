@@ -55,6 +55,16 @@ if(engine===chromium)options.args=['--no-sandbox'];
   assert.equal(await b('Обновить').isEnabled(),simulated.can_apply,state);
   if(state==='unconfigured')await p.getByText('Нужно один раз подключить проверяемый публичный канал обновлений на сервере.',{exact:true}).waitFor();
  }
+ const retryAt=Math.floor(Date.now()/1000)+120;
+ const yakutsk=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',dateStyle:'short',timeStyle:'short'}).format(new Date(retryAt*1000))+' (Якутск)';
+ for(const [reason,notice] of [['GITHUB_RATE_LIMITED','GitHub временно ограничил запросы.'],['GITHUB_RATE_BUDGET_LOW','Лимита запросов GitHub недостаточно для безопасной проверки.'],['ATTESTATION_TRUST_ROOT_UNAVAILABLE','Не удалось получить корневые сертификаты для проверки подписи.']]){
+  simulated={...initial,state:'error',pending:false,stale:false,checked_at:new Date().toISOString(),can_check:false,can_apply:false,advice:{reason,retry_at:retryAt,message:'UNTRUSTED_SENTINEL'}};
+  await b('Обновить статус').click();await p.getByText(notice+' Повторить проверку после '+yakutsk+'.',{exact:true}).waitFor();
+  assert.equal(await b('Проверить').isEnabled(),false);assert.equal(await b('Обновить').isEnabled(),false);assert.equal(await p.getByText('UNTRUSTED_SENTINEL').count(),0);
+ }
+ simulated={...initial,state:'error',pending:false,stale:false,checked_at:new Date().toISOString(),can_check:true,can_apply:false};
+ await b('Обновить статус').click();await b('Проверить').waitFor({state:'visible'});await p.waitForFunction(()=>[...document.querySelectorAll('button')].find(x=>x.textContent==='Проверить')?.disabled===false);
+ assert.equal(await p.getByText(/Повторить проверку после/).count(),0);
  await p.unroute(statusPath,routeStatus);await b('Обновить статус').click();await h('Обновления');
  assert.equal(await b('Проверить').isEnabled(),true);assert.equal(await b('Обновить').isEnabled(),true);
  const approved=await p.evaluate(async()=>await(await fetch('/api/v1/updates',{cache:'no-store'})).json());assert.ok(approved.request_id);await p.getByText('Синтетическое исправление <b>текст</b>',{exact:true}).waitFor();assert.equal(await p.locator('.update-changes li b').count(),0);

@@ -27,5 +27,16 @@ function all(n,tag){return n instanceof Node?[...(n.tagName===tag?[n]:[]),...n.c
   if(stale)assert.match(rendered(card),/Проверка устарела/);
   assert.equal(all(card,"button")[1].disabled,!ctx.response.can_apply,state);
  }
- console.log("UPDATES_UI_STATES_OK 12 states, no DOMString null, correct notices and actions");
+ const retryAt=Math.floor(Date.now()/1000)+120;
+ const yakutsk=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Yakutsk",dateStyle:"short",timeStyle:"short"}).format(new Date(retryAt*1000))+" (Якутск)";
+ for(const [reason,notice] of [["GITHUB_RATE_LIMITED","GitHub временно ограничил запросы."],["GITHUB_RATE_BUDGET_LOW","Лимита запросов GitHub недостаточно для безопасной проверки."],["ATTESTATION_TRUST_ROOT_UNAVAILABLE","Не удалось получить корневые сертификаты для проверки подписи."]]){
+  ctx.response={state:"error",pending:false,configured:true,current_version:"0.1.1-alpha22",checked_at:new Date().toISOString(),can_check:false,can_apply:false,advice:{reason,retry_at:retryAt,message:"UNTRUSTED_SENTINEL"}};
+  await e("updatesScreen()");const card=all(app,"section")[0],output=rendered(card);
+  assert.ok(output.includes(notice+" Повторить проверку после "+yakutsk+"."),reason);assert.doesNotMatch(output,/UNTRUSTED_SENTINEL|\bnull\b|\bundefined\b/);
+  assert.equal(all(card,"button")[0].disabled,true);assert.equal(all(card,"button")[1].disabled,true);
+ }
+ for(const advice of [{reason:"UNTRUSTED_SENTINEL",retry_at:retryAt},{reason:"GITHUB_RATE_LIMITED",retry_at:Math.floor(Date.now()/1000)-1},{reason:"GITHUB_RATE_LIMITED",retry_at:10**15},null]){
+  ctx.response={...ctx.response,can_check:true,advice};await e("updatesScreen()");const card=all(app,"section")[0];assert.doesNotMatch(rendered(card),/UNTRUSTED_SENTINEL|Повторить проверку после/);assert.equal(all(card,"button")[0].disabled,false);assert.equal(all(card,"button")[1].disabled,true);
+ }
+ console.log("UPDATES_UI_STATES_OK 12 states, no DOMString null, correct notices and actions, 7 advice cases");
 })().catch(err=>{console.error(err);process.exit(1)});

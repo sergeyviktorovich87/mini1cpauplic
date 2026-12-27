@@ -20,6 +20,11 @@ STATES = {"checking", "available", "up_to_date", "applying", "updated", "held", 
 KEYS = {"state", "installed", "available", "request_id", "checked_at", "auto_enabled", "schedule"}
 VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-alpha(?:[1-9][0-9]{0,5})?")
 MAX_BYTES = 8192
+ADVICE = "update-advice.json"
+ADVICE_BYTES = 1024
+MAX_COOLDOWN = 7200
+ADVICE_REASONS = {"GITHUB_RATE_LIMITED", "GITHUB_RATE_BUDGET_LOW", "ATTESTATION_TRUST_ROOT_UNAVAILABLE"}
+ADVICE_KEYS = {"reason", "retry_at", "request_id", "checked_at", "installed"}
 
 
 def update_admin(user):
@@ -71,6 +76,43 @@ def _read_status(fd):
         os.close(f)
 
 
+def _read_advice(fd, status):
+    if status["state"] != "error":
+        return None
+    f = None
+    try:
+        f = os.open(ADVICE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        st = os.fstat(f)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != STATUS_UID or stat.S_IMODE(st.st_mode) != 0o644 or not 0 < st.st_size <= ADVICE_BYTES:
+            return None
+        raw = os.read(f, ADVICE_BYTES + 1)
+        if len(raw) != st.st_size or len(raw) > ADVICE_BYTES:
+            return None
+        def unique(pairs):
+            out = {}
+            for k, v in pairs:
+                if k in out: raise ValueError()
+                out[k] = v
+            return out
+        a = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        if type(a) is not dict or set(a) != ADVICE_KEYS:
+            return None
+        if type(a["reason"]) is not str or a["reason"] not in ADVICE_REASONS or type(a["retry_at"]) is not int:
+            return None
+        if any(a[k] != status[k] for k in ("request_id", "checked_at", "installed")):
+            return None
+        checked = dt.datetime.fromisoformat(status["checked_at"].replace("Z", "+00:00"))
+        if checked.tzinfo is None or checked.utcoffset() != dt.timedelta(0): return None
+        now = dt.datetime.now(dt.timezone.utc).timestamp()
+        if not now < a["retry_at"] <= checked.timestamp() + MAX_COOLDOWN + 60:
+            return None
+        return {"reason":a["reason"], "retry_at":a["retry_at"]}
+    except (OSError, ValueError, TypeError, OverflowError, KeyError):
+        return None
+    finally:
+        if f is not None: os.close(f)
+
+
 def _exists(fd):
     try:
         os.stat(REQUEST, dir_fd=fd, follow_symlinks=False)
@@ -95,7 +137,9 @@ def _snapshot(fd):
         p["changes"] = []
     busy = p["state"] in {"checking","applying"} and age <= 3600
     p["configured"] = p["state"] not in {"unconfigured","unavailable"}
-    p["can_check"] = p["configured"] and not p["pending"] and not busy
+    advice = _read_advice(fd,p)
+    if advice is not None: p["advice"] = advice
+    p["can_check"] = p["configured"] and not p["pending"] and not busy and advice is None
     p["can_apply"] = (p["can_check"] and p["state"] == "available" and not p["stale"]
         and p["installed"] == CURRENT_VERSION and p["available"] not in {None,CURRENT_VERSION} and p["request_id"] is not None)
     # Never present a verified candidate as installable on stale/mismatched status.

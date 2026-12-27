@@ -771,6 +771,9 @@ async function updatesScreen(){
   try{p=await api("updates","GET",null,null,scope.actor)}catch(e){if(!updatesCurrent(scope))return;if(e.status===401){clear();login();return}if(e.status===403){settingsHomeVerified();return}card.replaceChildren(el("h2",{},"Нет связи с обновлятором"),text("Сервер может перезапускаться. Проверьте состояние позже."),button("Обновить статус",()=>run(refresh)));return}
   if(!updatesCurrent(scope))return;
   const when=typeof p.checked_at==="string"&&Number.isFinite(Date.parse(p.checked_at))?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Yakutsk",dateStyle:"short",timeStyle:"short"}).format(new Date(p.checked_at))+" (Якутск)":"—";
+  const reason=p.advice?.reason,retryMs=Number.isSafeInteger(p.advice?.retry_at)?p.advice.retry_at*1000:NaN,checkedMs=Date.parse(p.checked_at);
+  const adviceText=reason==="GITHUB_RATE_LIMITED"?"GitHub временно ограничил запросы.":reason==="GITHUB_RATE_BUDGET_LOW"?"Лимита запросов GitHub недостаточно для безопасной проверки.":reason==="ATTESTATION_TRUST_ROOT_UNAVAILABLE"?"Не удалось получить корневые сертификаты для проверки подписи.":null;
+  const retryTime=p.state==="error"&&adviceText&&Number.isFinite(checkedMs)&&Number.isFinite(new Date(retryMs).getTime())&&retryMs>Date.now()&&retryMs<=checkedMs+7260000?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Yakutsk",dateStyle:"short",timeStyle:"short"}).format(new Date(retryMs))+" (Якутск)":null;
   const act=async action=>{
    if(!navigationAllowed()||!updatesCurrent(scope)||!mayLeave())return;
    if(action==="apply"&&!window.confirm("Установить проверенный выпуск? На время обновления приложение может быть недоступно."))return;
@@ -781,16 +784,18 @@ async function updatesScreen(){
    },false)
   };
   const check=button("Проверить",()=>act("check")),apply=button("Обновить",()=>act("apply"),true);
-  check.disabled=p.can_check!==true;apply.disabled=p.can_apply!==true;
+  check.disabled=p.can_check!==true||Boolean(retryTime);apply.disabled=p.can_apply!==true||Boolean(retryTime);
   const state=p.pending===true?"Запрос принят":(UPDATE_LABELS[p.state]||"Состояние недоступно");
   card.replaceChildren(...[el("h2",{class:"update-state"},state),value("Текущая версия",p.current_version||"—"),value("Доступная версия",p.state==="available"&&p.stale!==true?p.available||"—":"—"),value("Последняя проверка",when),value("Автоматически",p.auto_enabled===true?"03:00 · Якутск":p.configured===true?"Отключено":"Не подключено"),
     p.state==="unconfigured"?text("Нужно один раз подключить проверяемый публичный канал обновлений на сервере."):null,
     p.state==="held"?text("Проверьте причину остановки на сервере. Автоустановка не пропускает выпуски."):null,
+    retryTime?text(adviceText+" Повторить проверку после "+retryTime+"."):null,
     p.stale===true&&p.state==="available"?text("Проверка устарела. Сначала проверьте выпуск снова."):null,
     p.state==="available"&&p.stale!==true?el("div",{class:"update-changes"},el("h3",{},"Что нового"),Array.isArray(p.changes)&&p.changes.length?el("ul",{},p.changes.map(x=>el("li",{},x))):text("Список изменений недоступен.")):null,
     el("div",{class:"update-actions"},check,apply),button("Обновить статус",()=>{attempts=0;run(refresh)})].filter(node=>node!==null));
   if(timer)clearTimeout(timer);
   if((p.pending===true||["checking","applying"].includes(p.state))&&attempts++<20)timer=setTimeout(()=>{if(updatesCurrent(scope)&&!busy)run(refresh,false)},3000);
+  else if(retryTime)timer=setTimeout(()=>{if(updatesCurrent(scope)&&!busy)run(refresh,false)},Math.max(1000,retryMs-Date.now()+1000));
  };
  await refresh();
 }
