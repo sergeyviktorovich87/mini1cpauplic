@@ -64,3 +64,21 @@ class DashboardTests(TestCase):
     def test_invalid_queries(self):
         for path,params in [('summary',{}),('summary',{'month':'2026-13'}),('invoices',{'month':'2026-1'}),('invoices',{'month':'0000-01'}),('invoices',{'status':'bad'}),('invoices',{'q':'x'*181}),('drafts',{'q':'x\ny'}),('drafts',{'page':0})]:
             self.assertEqual(self.c.get(self.base+path,params,secure=True).status_code,400,(path,params))
+
+    @patch('ledger.dashboard.timezone.localdate',return_value=date(2027,1,20))
+    def test_december_january_month_boundary_and_collection_scope(self,_):
+        def invoice(org,party,num,issued,due,total):
+            return Invoice.objects.create(organization=org,party=party,buyer_name=party.name,number=num,year=issued.year,date=issued,due=due,vat='none',total=total,vat_total=0,status='issued')
+        dec=invoice(self.oa,self.pa,901,date(2026,12,10),date(2026,12,31),1000000)
+        jan=invoice(self.oa,self.pa,902,date(2027,1,3),date(2027,1,31),300000)
+        invoice(self.ob,self.pb,903,date(2027,1,3),date(2027,1,10),9999999)
+        Movement.objects.create(party=self.pa,invoice=jan,date=date(2027,1,5),kind='pay',value=100000,contract='',reference='synthetic-january-partial')
+        rev=self.oa.revision; operations=Operation.objects.count()
+        december=self.get('summary',{'month':'2026-12'})
+        january=self.get('summary',{'month':'2027-01'})
+        self.assertEqual((december['total'],december['paid'],december['due'],december['overdue'],december['overdue_count']),(1000000,0,1000000,1000000,1))
+        self.assertEqual((january['total'],january['paid'],january['due'],january['overdue'],january['overdue_count']),(300000,100000,200000,0,0))
+        self.assertEqual([x['id'] for x in self.get('invoices',{'month':'2026-12','status':'overdue'})['rows']],[str(dec.id)])
+        self.assertEqual([x['id'] for x in self.get('invoices',{'month':'2027-01','status':'open'})['rows']],[str(jan.id)])
+        self.assertEqual(self.get('invoices',{'month':'2027-01','status':'overdue'})['count'],0)
+        self.oa.refresh_from_db();self.assertEqual(self.oa.revision,rev);self.assertEqual(Operation.objects.count(),operations)
