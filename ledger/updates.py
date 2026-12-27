@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods
 from .permissions import platform_admin
 from .views import body, reply
 
-CURRENT_VERSION = "0.1.1-alpha24"
+CURRENT_VERSION = "0.1.1-alpha25"
 STATUS_UID = 0
 DATA_DIR = "/data"
 STATUS = "update-status.json"
