@@ -1,0 +1,165 @@
+name: Publish existing reviewed Mini1C alpha24 draft
+on:
+  push:
+    branches: [recovery/alpha24-publish-draft]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mini1c-production-release
+  cancel-in-progress: false
+jobs:
+  publish-existing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ENABLED: ${{ vars.MINI1C_PUBLIC_RELEASE }}
+    steps:
+      - name: Verify and publish exactly the existing draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess,tempfile,zipfile
+          R="sergeyviktorovich87/mini1cpauplic"
+          ROOT="repos/"+R
+          C="60887e25063815ec57cf18a8d5b6c54bd5905388"
+          T="v0.1.1-alpha24"
+          W=".github/workflows/mini1c-alpha24-recover-draft.yml"
+          A=499436464
+          N="Mini-1C-v0.1.1-alpha24-pilot.zip"
+          ASSETS={
+          951686511:(N,1930109,"f2d8c237fed5cbd8fc6a29d21b3df14a09158abf93cff1c9081abb6cb3abc3d4"),
+          951686510:(N+".intoto.jsonl",11587,"c3fe48ee8acc843390f60299b8ba9b24d492b88c6c6bf8d5f0a5d9d58bb658a5"),
+          951686512:(N+".sha256",99,"33ce331e00e3bbec49803b333ba5088fc62633e41bec050637d3ef0521c4a69b")}
+          def require(cond):
+              if not cond: raise SystemExit("Recovery gate failed")
+          def run(argv,**kwargs):
+              return subprocess.check_output(argv,timeout=120,**kwargs)
+          def api(path):
+              return json.loads(run(["gh","api",ROOT+path]))
+          def refs():
+              repo=api("")
+              require((repo["id"],repo["owner"]["id"],repo["full_name"],repo["default_branch"],repo["private"],repo["visibility"],repo["archived"],repo["disabled"])==(1511372361,53120168,R,"main",False,"public",False,False))
+              b=api("/branches/main")
+              require(b["protected"] is True and b["commit"]["sha"]==C)
+              for ref in ("heads/main","heads/release-approved/0.1.1-alpha24","tags/"+T):
+                  obj=api("/git/ref/"+ref)["object"]
+                  require(obj["sha"]==C and obj["type"]=="commit")
+          def release(allowed):
+              r=api("/releases/"+str(A))
+              require(r["id"]==A and r["tag_name"]==T and r["target_commitish"]==C)
+              require((r["draft"],r["prerelease"]) in allowed)
+              actual={x["id"]:(x["name"],x["size"],x["digest"].removeprefix("sha256:")) for x in r["assets"]}
+              require(len(r["assets"])==3 and actual==ASSETS and all(x["state"]=="uploaded" and x["digest"]=="sha256:"+ASSETS[x["id"]][2] for x in r["assets"]))
+              return r
+          def prior_log():
+              from urllib.request import build_opener, HTTPRedirectHandler, Request
+              from urllib.error import HTTPError
+              from urllib.parse import urlsplit
+              class NoRedirect(HTTPRedirectHandler):
+                  def redirect_request(self, req, fp, code, msg, headers, newurl):
+                      return None
+              opener=build_opener(NoRedirect())
+              start="https://api.github.com/"+ROOT+"/actions/jobs/161086426645/logs"
+              req=Request(start,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Mini1C-reviewed-release-recovery"})
+              try:
+                  try:
+                      response=opener.open(req,timeout=30)
+                  except HTTPError as exc:
+                      require(exc.code in (301,302,303,307,308))
+                      url=exc.headers.get("Location",""); exc.close()
+                      u=urlsplit(url)
+                      require(u.scheme=="https" and u.hostname and not u.username and not u.password and not u.fragment and u.port in (None,443))
+                      # Signed redirect is a distinct unauthenticated request; never forward token.
+                      response=opener.open(Request(url,headers={"User-Agent":"Mini1C-reviewed-release-recovery"}),timeout=30)
+                  with response:
+                      require(response.status==200)
+                      raw=response.read(4*1024*1024+1)
+                  require(0<len(raw)<=4*1024*1024)
+                  decoded=raw.decode("utf-8")
+              except (OSError,ValueError):
+                  raise SystemExit("Previous job log could not be read safely") from None
+              return re.sub(r"[\x00-\x09\x0b-\x0c\x0e-\x1f\x7f]","",re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",decoded))
+          def download_asset(aid,d):
+              from urllib.request import build_opener, HTTPRedirectHandler, Request
+              from urllib.error import HTTPError
+              from urllib.parse import urlsplit
+              from http.client import HTTPException
+              require(aid in ASSETS)
+              name,size,digest=ASSETS[aid]
+              class NoRedirect(HTTPRedirectHandler):
+                  def redirect_request(self, req, fp, code, msg, headers, newurl):
+                      return None
+              opener=build_opener(NoRedirect())
+              start="https://api.github.com/"+ROOT+"/releases/assets/"+str(aid)
+              req=Request(start,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/octet-stream","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Mini1C-reviewed-release-recovery"})
+              try:
+                  try:
+                      response=opener.open(req,timeout=30)
+                  except HTTPError as exc:
+                      require(exc.code==302)
+                      url=exc.headers.get("Location",""); exc.close()
+                      u=urlsplit(url)
+                      require(u.scheme=="https" and u.hostname and not u.username and not u.password and not u.fragment and u.port in (None,443))
+                      response=opener.open(Request(url,headers={"User-Agent":"Mini1C-reviewed-release-recovery"}),timeout=30)
+                  with response:
+                      content_type=response.headers.get("Content-Type","").split(";",1)[0].strip().lower()
+                      require(response.status==200 and content_type!="application/json" and not content_type.endswith("+json"))
+                      raw=response.read(size+1)
+                  require(len(raw)==size and hashlib.sha256(raw).hexdigest()==digest)
+              except (OSError,ValueError,HTTPException):
+                  raise SystemExit("Release asset could not be read safely") from None
+              with (d/name).open("xb") as f:
+                  f.write(raw)
+          def prior():
+              r=api("/actions/runs/52092655915")
+              require((r["head_sha"],r["head_branch"],r["event"],r["path"],r["workflow_id"],r["repository"]["id"],r["run_attempt"],r["status"],r["conclusion"])==(C,"main","push",".github/workflows/mini1c-public-release.yml",468064739,1511372361,1,"completed","failure"))
+              jobs=api("/actions/runs/52092655915/jobs?per_page=100")
+              expected={161074845493:("package","success"),161075066866:("rollout (1)","success"),161075066819:("backend_pwa","success"),161075066879:("rollout (0)","success"),161086426645:("publish","failure")}
+              require(jobs["total_count"]==5 and len(jobs["jobs"])==5 and {j["id"]:(j["name"],j["conclusion"]) for j in jobs["jobs"]}==expected and all(j["status"]=="completed" and j["head_sha"]==C for j in jobs["jobs"]))
+              p=next(j for j in jobs["jobs"] if j["id"]==161086426645)
+              require({s["number"]:(s["name"],s["conclusion"]) for s in p["steps"]}=={
+              1:("Set up job","success"),2:("Download exact tested candidate, not source code","success"),3:("Recheck exact digest, archive and approval before attesting","success"),4:("Issue GitHub-hosted OIDC attestation of the tested package","success"),5:("Verify the public provenance without any token","success"),6:("Publish new stable reviewed version; never overwrite","failure"),7:("Complete job","success")})
+              logs=prior_log()
+              require(re.search(r"https://github\.com/sergeyviktorovich87/mini1cpauplic/releases/tag/untagged-99bd26727d4ad43dac70\r?\n[^\n]*jq: error \(at <stdin>:1\): unique release ID not found\r?\n[^\n]*Process completed with exit code 5",logs) is not None)
+          def event():
+              e=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+              require(os.environ["GITHUB_REPOSITORY"]==R and os.environ["GITHUB_REPOSITORY_ID"]=="1511372361" and os.environ["GITHUB_REF"]=="refs/heads/recovery/alpha24-publish-draft" and os.environ["GITHUB_EVENT_NAME"]=="push" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted" and os.environ["RELEASE_ENABLED"]=="1")
+              require(e["before"]==C and e["after"]==os.environ["GITHUB_SHA"] and not e["forced"] and not e["deleted"])
+              c=api("/commits/"+os.environ["GITHUB_SHA"])
+              require(c["sha"]==os.environ["GITHUB_SHA"] and [p["sha"] for p in c["parents"]]==[C] and [(f["filename"],f["status"]) for f in c["files"]]==[(W,"added")])
+          def stable(r):
+              require(r["draft"] is False and r["prerelease"] is False)
+              bytag=api("/releases/tags/"+T)
+              require(bytag["id"]==A and bytag["target_commitish"]==C and not bytag["draft"] and not bytag["prerelease"])
+              require(api("/releases/latest")["id"]==A)
+              refs()
+          def main():
+              event(); refs(); prior()
+              r=release({(True,True),(False,False)})
+              with tempfile.TemporaryDirectory() as td:
+                  d=pathlib.Path(td)
+                  for aid in ASSETS:
+                      download_asset(aid,d)
+                  require((d/(N+".sha256")).read_bytes()==(ASSETS[951686511][2]+"  "+N+"\n").encode())
+                  with zipfile.ZipFile(d/N) as z:
+                      require(z.namelist().count("mini1c/MANIFEST.sha256")==1 and hashlib.sha256(z.read("mini1c/MANIFEST.sha256")).hexdigest()=="550a349ad8b4b76685a48b0d4efcef9552a93819d676f6239cfc74172a67c2d6")
+                  env={k:v for k,v in os.environ.items() if k not in ("GH_TOKEN","GITHUB_TOKEN","GH_ENTERPRISE_TOKEN","GITHUB_ENTERPRISE_TOKEN")}
+                  env["GH_CONFIG_DIR"]=str(d/"gh-config")
+                  env["GH_PROMPT_DISABLED"]="1"
+                  verified=json.loads(run(["gh","attestation","verify",str(d/N),"--bundle",str(d/(N+".intoto.jsonl")),"--repo",R,"--signer-workflow",R+"/.github/workflows/mini1c-public-release.yml","--source-ref","refs/heads/main","--source-digest",C,"--deny-self-hosted-runners","--predicate-type","https://slsa.dev/provenance/v1","--format","json"],env=env))
+                  require(isinstance(verified,list) and 0<len(verified)<=100 and all(str(v["verificationResult"]["signature"]["certificate"]["sourceRepositoryIdentifier"])=="1511372361" for v in verified))
+                  refs()
+                  fresh=release({(True,True),(False,False)})
+                  if fresh["draft"]:
+                      require(r["draft"] is True)
+                      old=api("/releases/latest")
+                      require(old["id"]==499337317 and old["tag_name"]=="v0.1.1-alpha23" and old["target_commitish"]=="302afcf08c1b03e9341b78468592f841f4b99e26" and not old["draft"] and not old["prerelease"])
+                      response=json.loads(run(["gh","api","-X","PATCH",ROOT+"/releases/"+str(A),"-F","draft=false","-F","prerelease=false","-f","make_latest=true"]))
+                      require(response["id"]==A and response["draft"] is False and response["prerelease"] is False)
+                  stable(release({(False,False)}))
+              print("MINI1C_ALPHA24_DRAFT_RECOVERY_VERIFIED")
+          if __name__=="__main__": main()
+          PY
