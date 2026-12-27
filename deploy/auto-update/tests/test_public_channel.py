@@ -65,6 +65,234 @@ class PublicAssetNameTests(unittest.TestCase):
             with self.assertRaisesRegex(u.UpdateError,"ASSET_SIZE_MISMATCH"):
                 api.asset({"name":"Mini-1C-v0.1.1-alpha21-pilot.zip","size":2},2)
 
+class PublicCooldownTests(unittest.TestCase):
+    def setUp(self):
+        import stat
+        self.temp=tempfile.TemporaryDirectory()
+        self.state=pathlib.Path(self.temp.name)
+        self.now=2000000000
+        self.clock=patch.object(u.time,"time",side_effect=lambda:self.now)
+        self.clock.start()
+        self.root_dir=patch.object(u,"root_dir")
+        self.root_dir.start()
+        def own_file(path,limit):
+            st=path.lstat()
+            # Simulate root UID with the local test runner UID; all other
+            # production regular-file/mode/link/size guards remain exercised.
+            u.require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o600 and st.st_nlink==1 and st.st_size<=limit,"CONFIG_FILE_PERMISSIONS")
+            return path.read_bytes()
+        self.own_file=patch.object(u,"only_root_file",side_effect=own_file)
+        self.own_file.start()
+    def tearDown(self):
+        self.own_file.stop();self.root_dir.stop();self.clock.stop();self.temp.cleanup()
+    def http_error(self,code,**headers):
+        import email.message,io,urllib.error
+        h=email.message.Message()
+        for k,v in headers.items():h[k]=str(v)
+        return urllib.error.HTTPError(u.API+"/rate-fixture",code,"UNTRUSTED RESPONSE TEXT",h,io.BytesIO(b"UNTRUSTED RESPONSE BODY"))
+    def response(self,**headers):
+        import email.message,io
+        class Response(io.BytesIO):
+            status=200
+        r=Response(b"{}")
+        r.headers=email.message.Message()
+        for k,v in headers.items():r.headers[k]=str(v)
+        return r
+    def get(self,api):
+        return api.get_json("/rate-fixture")
+    def test_primary_403_durable_no_retry_after_restart(self):
+        a=u.PublicGitHub(self.state)
+        with patch.object(a.opener,"open",side_effect=self.http_error(403,**{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":self.now+300})) as call:
+            with self.assertRaises(u.PublicDeferred) as caught:self.get(a)
+            self.assertEqual(call.call_count,1)
+        delay=caught.exception
+        self.assertEqual((delay.reason,delay.retry_at,str(delay)),("GITHUB_RATE_LIMITED",self.now+305,"GITHUB_RATE_LIMITED"))
+        f=self.state/u.PUBLIC_COOLDOWN
+        self.assertEqual(f.stat().st_mode&0o777,0o600)
+        before=f.read_bytes()
+        self.assertEqual(json.loads(before),{"reason":delay.reason,"observed":self.now,"retry_at":delay.retry_at})
+        b=u.PublicGitHub(self.state)
+        with patch.object(b.opener,"open",return_value=self.response()) as call:
+            for i in range(3):
+                with self.assertRaises(u.PublicDeferred) as e:self.get(b)
+                self.assertEqual(e.exception.retry_at,delay.retry_at)
+            call.assert_not_called();self.assertEqual(f.read_bytes(),before)
+            self.now=delay.retry_at-1
+            with self.assertRaises(u.PublicDeferred):self.get(b)
+            call.assert_not_called()
+            self.now=delay.retry_at
+            self.assertEqual(self.get(b),{})
+            self.assertEqual(call.call_count,1)
+    def test_plain_403_not_reclassified_and_private_behavior_unchanged(self):
+        a=u.PublicGitHub(self.state)
+        for headers in ({},{"X-RateLimit-Remaining":"5"},{"Retry-After":"not numeric"}):
+            with self.subTest(headers=headers),patch.object(a.opener,"open",side_effect=self.http_error(403,**headers)) as call:
+                with self.assertRaisesRegex(u.UpdateError,"^GITHUB_HTTP_403$") as caught:self.get(a)
+                self.assertNotIsInstance(caught.exception,u.PublicDeferred)
+                self.assertEqual(call.call_count,1)
+        self.assertFalse((self.state/u.PUBLIC_COOLDOWN).exists())
+        b=u.GitHub(None)
+        with patch.object(b.opener,"open",side_effect=self.http_error(429)) as call:
+            with self.assertRaisesRegex(u.UpdateError,"^GITHUB_HTTP_429$"):self.get(b)
+            self.assertEqual(call.call_count,1)
+    def test_429_and_bounded_retry_header(self):
+        cases=[
+            (429,{},300),
+            (429,{"Retry-After":"invalid"},300),
+            (429,{"Retry-After":"0"},60),
+            (429,{"Retry-After":"150"},155),
+            (403,{"Retry-After":"150"},155),
+            (429,{"Retry-After":"999999999999"},u.MAX_COOLDOWN),
+            (403,{"X-RateLimit-Remaining":"0"},3600),
+            (403,{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"invalid"},3600),
+            (403,{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":str(self.now+60),"Retry-After":"120"},125),
+        ]
+        for code,headers,wait in cases:
+            with self.subTest(code=code,headers=headers):
+                a=u.PublicGitHub()
+                with patch.object(a.opener,"open",side_effect=self.http_error(code,**headers)) as call:
+                    with self.assertRaises(u.PublicDeferred) as caught:self.get(a)
+                    self.assertEqual((caught.exception.reason,caught.exception.retry_at),("GITHUB_RATE_LIMITED",self.now+wait))
+                    self.assertEqual(call.call_count,1)
+    def test_duplicate_headers_ignored_and_200_quota_zero_blocks_only_next_network(self):
+        a=u.PublicGitHub(self.state)
+        r=self.response(**{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":self.now+400})
+        with patch.object(a.opener,"open",return_value=r) as call:
+            self.assertEqual(self.get(a),{})
+            with self.assertRaises(u.PublicDeferred) as caught:self.get(a)
+            self.assertEqual(caught.exception.retry_at,self.now+405)
+            self.assertEqual(call.call_count,1)
+        with patch("updater.public_download") as download:
+            with self.assertRaises(u.PublicDeferred):
+                a.asset({"name":u.release_names(V,True)[0],"size":1},1)
+            download.assert_not_called()
+        dup=self.http_error(403,**{"Retry-After":"100"});dup.headers["Retry-After"]="333"
+        b=u.PublicGitHub()
+        with patch.object(b.opener,"open",side_effect=dup):
+            with self.assertRaisesRegex(u.UpdateError,"^GITHUB_HTTP_403$"):self.get(b)
+    def test_low_known_budget_defers_before_download_and_survives_restart(self):
+        a=u.PublicGitHub(self.state)
+        a.rate_guard.observe({"X-RateLimit-Remaining":"13","X-RateLimit-Reset":str(self.now+250)})
+        with self.assertRaises(u.PublicDeferred) as e:a.rate_guard.budget(14)
+        self.assertEqual((e.exception.reason,e.exception.retry_at),("GITHUB_RATE_BUDGET_LOW",self.now+255))
+        with patch.object(u.PublicGitHub(self.state).opener,"open") as unused:
+            # A new guard (process restart) sees the persisted same wait.
+            b=u.PublicGitHub(self.state)
+            with patch.object(b.opener,"open") as network:
+                with self.assertRaises(u.PublicDeferred):self.get(b)
+                network.assert_not_called()
+            unused.assert_not_called()
+    def test_malformed_duplicate_symlink_and_clock_rollback_fail_closed(self):
+        f=self.state/u.PUBLIC_COOLDOWN
+        valid={"reason":"GITHUB_RATE_LIMITED","observed":self.now,"retry_at":self.now+60}
+        bad=[b"not json",b'{"reason":"GITHUB_RATE_LIMITED","reason":"GITHUB_RATE_LIMITED","observed":1,"retry_at":61}',
+             json.dumps(valid|{"reason":"REMOTE RAW MESSAGE"}).encode(),
+             json.dumps(valid|{"retry_at":self.now+u.MAX_COOLDOWN+1}).encode(),
+             json.dumps(valid|{"observed":self.now+61,"retry_at":self.now+121}).encode(),
+             json.dumps(valid|{"retry_at":True}).encode()]
+        for raw in bad:
+            with self.subTest(raw=raw):
+                f.write_bytes(raw);f.chmod(0o600)
+                a=u.PublicGitHub(self.state)
+                with patch.object(a.opener,"open") as call:
+                    with self.assertRaisesRegex(u.UpdateError,"PUBLIC_COOLDOWN_INVALID"):self.get(a)
+                    call.assert_not_called()
+        f.unlink();other=self.state/"other";other.write_text(json.dumps(valid));other.chmod(0o600);f.symlink_to(other)
+        a=u.PublicGitHub(self.state)
+        with patch.object(a.opener,"open") as call:
+            with self.assertRaisesRegex(u.UpdateError,"CONFIG_FILE_PERMISSIONS"):self.get(a)
+            call.assert_not_called()
+        self.assertTrue(f.is_symlink())
+        f.unlink();f.write_text(json.dumps(valid));f.chmod(0o644)
+        with self.assertRaisesRegex(u.UpdateError,"CONFIG_FILE_PERMISSIONS"):a.rate_guard.before_request()
+        f.chmod(0o600);alias=self.state/"hardlink";os.link(f,alias)
+        with self.assertRaisesRegex(u.UpdateError,"CONFIG_FILE_PERMISSIONS"):a.rate_guard.before_request()
+    def test_advice_binding_legacy_status_and_preserved_failure_latch(self):
+        app=self.state/"app";app.mkdir();bridge=self.state/"bridge";bridge.mkdir()
+        (app/".env").write_text("MINI_IMAGE=mini1c:"+OLD+"\n")
+        saved={"channel_mode":u.PUBLIC_MODE,"public_commit":C0,"public_version":OLD,
+               "highest_success":OLD,"highest_attempt":V,"failed":{"version":V,"sha256":"c"*64,"public_commit":C1},"available":{"version":V}}
+        u.save_state(self.state,saved)
+        fd=os.open(bridge,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            a=u.PublicCooldown(self.state)
+            try:a.defer("GITHUB_RATE_LIMITED",120)
+            except u.PublicDeferred as e:deferred=e
+            with patch.object(u,"observed_version",return_value=OLD),patch.object(u,"timer_enabled",return_value=True):
+                value=u.report_public_defer(fd,app,self.state,RID,deferred)
+                self.assertTrue(value.reported)
+                st=json.loads((bridge/u.STATUS_NAME).read_text())
+                advice=json.loads((bridge/u.ADVICE_NAME).read_text())
+                self.assertEqual(set(st),{"state","installed","available","request_id","checked_at","auto_enabled","schedule","changes"})
+                self.assertEqual(st["state"],"error")
+                self.assertEqual(advice,{"reason":"GITHUB_RATE_LIMITED","retry_at":self.now+120,"request_id":RID,"checked_at":st["checked_at"],"installed":OLD})
+                self.assertEqual((bridge/u.ADVICE_NAME).stat().st_mode&0o777,0o644)
+                self.assertEqual((bridge/u.ADVICE_NAME).stat().st_nlink,1)
+                self.assertEqual(u.load_state(self.state),{k:v for k,v in saved.items() if k!="available"})
+                self.assertIs(u.report_public_defer(fd,app,self.state,RID,deferred),value)
+                u.publish_status(fd,"ready",OLD,auto_enabled=True)
+                self.assertFalse((bridge/u.ADVICE_NAME).exists())
+        finally:os.close(fd)
+    def test_last_successful_response_invalidates_queued_apply_before_expiry(self):
+        app=self.state/"app";app.mkdir();bridge=self.state/"bridge";bridge.mkdir()
+        (app/".env").write_text("MINI_IMAGE=mini1c:"+OLD+"\n")
+        saved={"channel_mode":u.PUBLIC_MODE,"public_commit":C0,"public_version":OLD,"highest_success":OLD,
+               "available":{"from":OLD,"version":V,"checked":self.now,"check_request_id":RID,"public_commit":C1,"sha256":"c"*64}}
+        u.save_state(self.state,saved)
+        # A successful quota-zero HTTP response may never reach a deferred
+        # report (e.g. no available release). Revoke authorization immediately.
+        api=u.PublicGitHub(self.state)
+        with patch.object(api.opener,"open",return_value=self.response(**{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":self.now+80})):
+            self.assertEqual(self.get(api),{})
+        self.assertEqual(u.load_state(self.state),{k:v for k,v in saved.items() if k!="available"})
+        req={"action":"apply","request_id":"87654321-4321-4321-4321-cba987654321","checked_request_id":RID}
+        mailbox=bridge/u.REQUEST_NAME;mailbox.write_text(json.dumps(req));mailbox.chmod(0o600)
+        self.now+=86
+        fd=os.open(bridge,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            with patch.object(u,"APP_UID",os.getuid()):
+                consumed=u.consume_request(fd)
+                self.assertEqual(consumed,req);self.assertIsNone(u.consume_request(fd))
+            self.assertFalse(mailbox.exists())
+            with patch.object(api.opener,"open") as network,patch.object(u,"apply_package") as installer:
+                with self.assertRaisesRegex(u.UpdateError,"FRESH_VERIFIED_CHECK_REQUIRED"):
+                    u.run_update(api,None,app,self.state,manual=True,checked_request_id=consumed["checked_request_id"],health=lambda *_:True,apply=installer)
+                network.assert_not_called();installer.assert_not_called()
+            self.assertEqual(u.load_state(self.state),{k:v for k,v in saved.items() if k!="available"})
+        finally:os.close(fd)
+
+    def test_optional_advice_failure_does_not_clear_durable_pause(self):
+        app=self.state/"app";app.mkdir();bridge=self.state/"bridge";bridge.mkdir()
+        (app/".env").write_text("MINI_IMAGE=mini1c:"+OLD+"\n")
+        u.save_state(self.state,{"highest_success":OLD,"available":{"version":V}})
+        fd=os.open(bridge,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            with patch.object(u,"observed_version",return_value=OLD),patch.object(u,"timer_enabled",return_value=False),patch.object(u,"publish_advice",side_effect=OSError("test")):
+                e=u.report_public_defer(fd,app,self.state,RID,u.UpdateError("ATTESTATION_TRUST_ROOT_UNAVAILABLE"))
+                self.assertTrue(e.reported)
+                st=json.loads((bridge/u.STATUS_NAME).read_text());self.assertEqual(st["state"],"error")
+                self.assertEqual(u.load_state(self.state),{"highest_success":OLD})
+                with self.assertRaises(u.PublicDeferred):u.PublicCooldown(self.state).before_request()
+        finally:os.close(fd)
+
+    def test_trust_root_unavailable_distinct_cooldown_without_signature_fallback(self):
+        app=self.state/"app";app.mkdir();bridge=self.state/"bridge";bridge.mkdir()
+        (app/".env").write_text("MINI_IMAGE=mini1c:"+OLD+"\n")
+        u.save_state(self.state,{"highest_success":OLD,"available":{"version":V}})
+        fd=os.open(bridge,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            with patch.object(u,"observed_version",return_value=OLD),patch.object(u,"timer_enabled",return_value=False):
+                self.assertIsNone(u.report_public_defer(fd,app,self.state,RID,u.UpdateError("ATTESTATION_REJECTED")))
+                self.assertFalse((self.state/u.PUBLIC_COOLDOWN).exists())
+                provided=u.report_public_defer(fd,app,self.state,RID,u.UpdateError("ATTESTATION_TRUST_ROOT_UNAVAILABLE"))
+                self.assertEqual((provided.reason,provided.retry_at),("ATTESTATION_TRUST_ROOT_UNAVAILABLE",self.now+120))
+                self.assertEqual(u.load_state(self.state),{"highest_success":OLD})
+                b=u.PublicGitHub(self.state)
+                with patch.object(b.opener,"open") as call:
+                    with self.assertRaisesRegex(u.PublicDeferred,"ATTESTATION_TRUST_ROOT_UNAVAILABLE"):self.get(b)
+                    call.assert_not_called()
+        finally:os.close(fd)
+
 class PublicTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name)
@@ -102,6 +330,48 @@ class PublicTests(unittest.TestCase):
         api=PublicFeed();self.attest.side_effect=u.UpdateError("ATTESTATION_REJECTED")
         with self.assertRaisesRegex(u.UpdateError,"ATTESTATION_REJECTED"):self.run_mode(api)
         self.assertEqual(u.installed(self.app),OLD);self.assertNotIn("failed",u.load_state(self.state))
+    def test_final_zero_check_never_authorizes_stale_apply_but_verified_auto_can_finish(self):
+        class ZeroAtFinal(PublicFeed):
+            def __init__(self):
+                super().__init__()
+                self.rate_guard=u.PublicCooldown()
+            def release_source(self,v,current_sha):
+                result=super().release_source(v,current_sha)
+                if self.calls==2:self.rate_guard.observe({"X-RateLimit-Remaining":"0","X-RateLimit-Reset":str(int(u.time.time())+600)})
+                return result
+        request=RID
+        api=ZeroAtFinal()
+        with self.assertRaises(u.PublicDeferred):
+            self.run_mode(api,check_only=True,check_request_id=request)
+        self.assertEqual(u.installed(self.app),OLD)
+        self.assertNotIn("available",u.load_state(self.state))
+        self.assertNotIn("failed",u.load_state(self.state))
+        with self.assertRaisesRegex(u.UpdateError,"FRESH_VERIFIED_CHECK_REQUIRED"):
+            self.run_mode(PublicFeed(),manual=True,checked_request_id=request)
+        # Auto already passed every verification gate and need not make any
+        # additional REST request after the final successful quota-zero reply.
+        self.assertEqual(self.run_mode(ZeroAtFinal()),("updated",V,None))
+        self.assertEqual(u.load_state(self.state)["public_commit"],C1)
+    def test_real_json_endpoint_count_preserved_two_fresh_verification_phases(self):
+        fixture=PublicFeed()
+        valid={"full_name":u.PUBLIC_REPO,"id":u.PUBLIC_REPO_ID,"private":False,"default_branch":"main","owner":{"id":u.OWNER_ID}}
+        branch={"name":"main","protected":True}
+        ref=lambda sha:{"object":{"type":"commit","sha":sha}}
+        release={"tag_name":"v"+V,"draft":False,"prerelease":False,"target_commitish":C1}
+        for ahead in (False,True):
+            with self.subTest(ahead=ahead):
+                api=u.PublicGitHub()
+                main="d"*40 if ahead else C1
+                phase=[ref(C1),ref(C1),ref(main)]
+                if ahead:phase+=[{"status":"ahead","merge_base_commit":{"sha":C1}}]
+                phase += [{"sha":C1,"parents":[{"sha":C0}]},release]
+                expected=[valid,branch,fixture.releases()]+phase+[valid,branch]+phase
+                urls={"https://github.com/"+u.PUBLIC_REPO+"/releases/download/v"+V+"/"+name:fixture.payloads[name] for name in fixture.names}
+                with patch.object(api,"get_json",side_effect=expected) as gets,patch.object(u,"public_download",side_effect=lambda url,limit:urls[url]) as downloads:
+                    api.verify_repo()
+                    self.assertEqual(self.run_mode(api,check_only=True,check_request_id=RID),("available",OLD,V))
+                    self.assertEqual(gets.call_count,17 if ahead else 15)
+                    self.assertEqual(downloads.call_count,3)
     def test_schema_hold_preserves_anchor(self):
         api=PublicFeed()
         self.assertEqual(self.run_mode(api,schema_guard=lambda *_:False),("held",OLD,None))
