@@ -1,0 +1,11 @@
+{
+  "run": 52275375182,
+  "head": "0208e4926dc72130e12fe837a15746b0f3553c6a",
+  "artifact": 18041996310,
+  "outer_sha256": "1cf935f51a04e3ebb326c6501bd9f4c36a7e76494d9c6f48e53e855842a9bf16",
+  "root_sha256": "b751601b8a079b8cbacff365715fa4f4dd769f90aed105cf517debc3903fcd91",
+  "root_bytes": 39439,
+  "fetched_at": 1798453500,
+  "expires_at": 1798460700,
+  "scope": "alpha26 and alpha27 one-time offline attestation only"
+}
