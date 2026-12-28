@@ -4,7 +4,7 @@ from django.views.decorators.http import require_http_methods,require_GET,requir
 from django.utils import timezone
 from .models import RealizationDocument,Party,Invoice
 from .finance import Reject,mutation,uuid,string,day,total_for,integer,VAT,MAX
-from .records import snapshot_response,read_snapshot,page_param
+from .records import snapshot_response,read_snapshot,page_param,valid_inn
 from .pdf import statement_para,fmt_date,money,qty,document,classic_table,Spacer,KeepTogether
 
 KEYS={"party","invoice","kind","date","event_date","number","contract","vat","lines","seller_position","seller_name","buyer_position","buyer_name"}
@@ -55,7 +55,8 @@ def validate(org,d):
     i=None
     if d["invoice"] is not None:
         i=Invoice.objects.filter(organization=org,party=p,id=uuid(d["invoice"]),status="issued").first()
-        if not i or not hasattr(i,"snapshot"):raise Reject("not_found",404)
+        if not i:raise Reject("not_found",404)
+        if not hasattr(i,"snapshot"):raise Reject("invoice_party_identity_mismatch",409)
         # Only exact full-invoice source linking in this phase; never infer or split.
         fields=("name","unit","qty","price","total")
         if i.contract!=contract or i.vat!=vat or [dict((k,l[k]) for k in fields) for l in lines]!=list(i.lines.order_by("position").values(*fields)):raise Reject("invoice_mismatch",409)
@@ -93,6 +94,31 @@ def save_draft(org,data):
     else:r=RealizationDocument.objects.create(organization=org,**values)
     return serialize(r)
 
+def require_link_identity(invoice,seller,buyer,demo):
+    """Compare only immutable party identities, never live master data at paper reservation."""
+    if invoice is None:return
+    snap=getattr(invoice,"snapshot",None)
+    def reject():raise Reject("invoice_party_identity_mismatch",409)
+    if snap is None or type(demo)!=bool or type(getattr(snap,"demo",None))!=bool or snap.demo!=demo:reject()
+    def identity(record,is_seller):
+        if type(record)!=dict:reject()
+        name,inn=record.get("name"),record.get("inn")
+        try:
+            if string(name,150)!=name or string(inn,12,True)!=inn:reject()
+        except Reject:reject()
+        if demo and is_seller:
+            if inn and set(inn)!={"0"}:reject()
+        elif demo:
+            if inn and (len(inn) not in (10,12) or not inn.isascii() or not inn.isdigit()):reject()
+        elif (inn and not valid_inn(inn)) or (is_seller and not inn):reject()
+        return name,inn
+    for original,current,is_seller in ((getattr(snap,"seller",None),seller,True),(getattr(snap,"buyer",None),buyer,False)):
+        old_name,old_inn=identity(original,is_seller)
+        new_name,new_inn=identity(current,is_seller)
+        # A known tax identity is authoritative. Otherwise require the exact
+        # original name before an unknown INN may be filled; never infer identity.
+        if (old_inn and old_inn!=new_inn) or (not old_inn and old_name!=new_name):reject()
+
 def prepare(org,data, *, for_paper=False):
     r=RealizationDocument.objects.filter(organization=org,id=uuid(data["draft"])).first()
     if not r:raise Reject("not_found",404)
@@ -101,6 +127,7 @@ def prepare(org,data, *, for_paper=False):
     required_signers=("seller_position","seller_name") if for_paper else ("seller_position","seller_name","buyer_position","buyer_name")
     if any(not clean[k] for k in required_signers):raise Reject("signers_required")
     seller,buyer,demo=read_snapshot(org,p)
+    require_link_identity(i,seller,buyer,demo)
     if not demo and (not seller["address"] or not buyer["address"] or not buyer["inn"]):raise Reject("party_details_required")
     issued=RealizationDocument.objects.filter(organization=org,kind=r.kind,year=d.year,status="prepared")
     if i and RealizationDocument.objects.filter(invoice=i,status="prepared").exists():raise Reject("invoice_already_linked",409)
@@ -220,6 +247,12 @@ def reserve_paper(org,data):
         # project preparation route retains its original stricter validation.
         prepare(org,{"draft":str(r.pk)},for_paper=True)
         r.refresh_from_db()
+    if type(r.data)!=dict or r.data.get("invoice")!=(str(r.invoice_id) if r.invoice_id else None):
+        raise Reject("invoice_party_identity_mismatch",409)
+    # Previously prepared documents keep their frozen identities. This permits
+    # a truly valid frozen project even if the source is void or the master
+    # has changed again, but blocks new paper from a legacy mismatched project.
+    require_link_identity(r.invoice,r.data.get("seller"),r.data.get("buyer"),r.data.get("demo"))
     if not r.data.get("demo") and r.year!=timezone.localdate().year:
         raise Reject("paper_number_year_review_required",409)
     d=paper_snapshot(r)
