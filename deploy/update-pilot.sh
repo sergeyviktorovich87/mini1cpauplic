@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Own organization INN lookup alpha27 -> alpha28, no schema change; workspace-compatible exact graph.
+# Draft deletion and invoice-linked realization alpha28 -> alpha29, no schema change; workspace-compatible exact graph.
 # Never touch Caddy, other services, or restore over live Mini1C data.
 set -Eeuo pipefail
 umask 077
@@ -8,14 +8,14 @@ source_dir=$(cd "$(dirname "$0")/.." && pwd)
 cd /opt/mini1c
 exec 9>/run/lock/mini1c-deploy.lock
 flock -n 9 || { echo 'Mini1C task already running'; exit 1; }
-target=0.1.1-alpha28
+target=0.1.1-alpha29
 new=mini1c:$target
 [[ -f .env && ! -L .env && -f mini.env && ! -L mini.env ]] || exit 1
 old=$(sed -n 's/^MINI_IMAGE=//p' .env)
-case "$old" in mini1c:0.1.1-alpha27|"$new") ;; *) echo 'Unexpected previous image'; exit 1;; esac
+case "$old" in mini1c:0.1.1-alpha28|"$new") ;; *) echo 'Unexpected previous image'; exit 1;; esac
 old_version=${old#mini1c:}
 # Exact attested predecessor on the public channel. No migration or operator pin.
-expected_predecessor=7f15f85507e425c162b808880cf6e54860e90ee5b7c485cbdd4f6b3c51772a7d
+expected_predecessor=da19a1eecbea57577ea5633fe74b37c187ce3714a0a8d1c5f4a5de5a4f4851ef
 [[ $# == 0 ]] || { echo MINI_UNEXPECTED_INSTALLER_ARGUMENT; exit 1; }
 base=$(sed -n 's/^MINI_BASE_IMAGE=//p' .env)
 [[ "$base" =~ ^python@sha256:[a-f0-9]{64}$ ]] || exit 1
@@ -101,7 +101,7 @@ else:
  (tmp/"MANIFEST.sha256").write_bytes(manifest)
  verify(tmp,True);normalize(tmp);verify(tmp,True);os.rename(tmp,dst)
 PY2
-# Exact alpha27 is workspace-aware. Preserve the configured mode and
+# Exact alpha28 is workspace-aware. Preserve the configured mode and
 # reject incompatible/mixed state; never activate or deactivate via update.
 workspace_mode=0
 if grep -Fq MINI_WORKSPACES_ENABLED mini.env;then
@@ -150,14 +150,14 @@ stop_for_guard() {
  [[ -z "$remaining" ]] && state_writers_stopped
 }
 if [[ "$old" != "$new" ]];then
- # Both alpha27 and alpha28 support reserved paper forms. Require exact existing schema.
+ # Both alpha28 and alpha29 support reserved paper forms. Require exact existing schema.
  if ! paper_guard "$PWD/state" mini.sqlite3;then
   echo 'MINI_PAPER_STATE_UNCONFIRMED: состояние БД не подтверждено; сохраните state и backups.'
   exit 1
  fi
  if ! workspace_guard "$PWD/state" mini.sqlite3;then
   echo MINI_WORKSPACE_STATE_UNCONFIRMED
-  # The existing alpha27 is workspace-aware. Do not stop a safe running application.
+  # The existing alpha28 is workspace-aware. Do not stop a safe running application.
   exit 1
  fi
 
@@ -248,7 +248,7 @@ cleanup() {
    elif [[ -z "$stopped_workspace" ]] || [[ "$(workspace_snapshot "$PWD/state" mini.sqlite3)" != "$stopped_workspace" ]];then
      echo 'MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED: verified stopped snapshot missing or graph changed; preserve state/backups and remain stopped.'
    elif ! paper_guard "$PWD/state" mini.sqlite3;then
-     echo 'MINI_ROLLBACK_DENIED_PAPER_STATE: неподтверждённая схема alpha27; откат запрещён. Сохраните state и backups; требуется восстановление проверенной alpha27.'
+     echo 'MINI_ROLLBACK_DENIED_PAPER_STATE: неподтверждённая схема alpha28; откат запрещён. Сохраните state и backups; требуется восстановление проверенной alpha28.'
    elif ! backup_ready && ! durable_backup;then
      echo 'MINI_ROLLBACK_DENIED_BACKUP: durable backup unverified; preserve state/backups and remain stopped.'
    else
@@ -278,7 +278,7 @@ migration_list() {
 trial_env=(-e MINI_WORKSPACES_ENABLED=$workspace_mode -e MINI_DB=/trial/mini.sqlite3 -e MINI_HOST=localhost -e MINI_SECRET_KEY=synthetic-restore-check-only-secret-0123456789-abcdefghijk-lmnop)
 before=$(migration_list "$old_id" "$trial" mini.sqlite3)
 trial_workspace=$(workspace_snapshot "$trial" mini.sqlite3)
-# Require exact alpha27 schema, including any existing prepared paper documents.
+# Require exact alpha28 schema, including any existing prepared paper documents.
 workspace_guard "$trial" mini.sqlite3
 paper_guard "$trial" mini.sqlite3
 plan_code="from django.db import connection; from django.db.migrations.executor import MigrationExecutor; x=MigrationExecutor(connection); p=x.migration_plan(x.loader.graph.leaf_nodes()); assert not p,p; print('MINI_ALLOWED_MIGRATION_PLAN',[])"

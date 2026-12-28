@@ -204,9 +204,12 @@ button.doc-row:hover{background:var(--row-hover)}
 @media(min-width:1041px){.invoice-toolbar{grid-template-columns:minmax(240px,1fr) minmax(260px,1fr);align-items:center}.invoice-toolbar>.mini-link{grid-column:1/-1}.detail-stack{grid-template-columns:minmax(250px,.8fr) minmax(0,1fr)}}
 @media(max-width:1100px) and (min-width:761px){:root{--navw:210px}.mini-content{padding:20px}.doc-head,.doc-row{grid-template-columns:minmax(110px,1fr) minmax(100px,.8fr) 18px}.doc-id,.doc-date,.doc-state,.doc-head{display:none}.doc-name span,.doc-tail .mini-chip{display:inline-flex}.doc-list{padding:0 16px}.invoice-editor{grid-template-columns:minmax(0,1fr)}.invoice-dock{position:static}.mini-fields.triple{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){
- html{scroll-padding-top:86px}
+ html{scroll-padding-top:max(calc(86px + env(safe-area-inset-top)),calc(var(--mini-mobilebar-height,0px) + 12px))}
  .mini-side{display:none}.mini-work{margin-left:0}
- .mini-mobilebar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--surface);border-bottom:1px solid var(--line);min-height:64px}
+ /* Content (including formerly fixed action flex items with z-index) must
+    never paint above the sticky chrome. The chrome itself must be opaque. */
+ .mini-content{isolation:isolate}
+ .mini-mobilebar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--solid);border-bottom:1px solid var(--line);min-height:64px}
  .mobile-brand{flex:1;min-width:0;display:grid;gap:4px;line-height:1.2}
  .mobile-brand b{font-size:1.14rem}.mobile-brand span{font-size:.75rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .mini-mobilebar>.mini-chip{flex-shrink:0}
@@ -655,7 +658,7 @@ html:is([data-mini-bg="plain"],[data-mini-bg="photo"]) :is(.side-landscape,.work
 .invoice-master-pane,.invoice-detail-pane{display:grid;gap:14px;min-width:0}
 .invoice-list-head{min-width:0;display:flex;align-items:start;gap:12px;justify-content:space-between;flex-wrap:wrap}
 .invoice-list-head h2{font-size:1.55rem}
-.invoice-list-head .mini-page-action{position:static;padding:0;border:0;background:transparent;width:auto;flex:0 1 auto}
+.invoice-list-head .mini-page-action{position:static;z-index:auto;padding:0;border:0;background:transparent;width:auto;flex:0 1 auto}
 .invoice-list-head .mini-primary{min-width:0}
 .invoice-master-pane .doc-list{padding:0 12px;border-radius:7px}
 .invoice-master-pane :is(.doc-head,.doc-row){grid-template-columns:minmax(58px,.6fr) minmax(90px,1.4fr) minmax(75px,.8fr) minmax(80px,.95fr) 16px;gap:8px}
@@ -693,7 +696,7 @@ html:is([data-mini-bg="plain"],[data-mini-bg="photo"]) :is(.side-landscape,.work
 }
 @media(max-width:760px){
  .mini-content:has(.work-summary),.mini-content:has(>.work-invoice-toolbar),.mini-content:has(.work-invoice-master-detail){padding-bottom:calc(20px + env(safe-area-inset-bottom))}
- .mini-content:has(.work-summary) .mini-header .mini-page-action,.mini-content:has(>.work-invoice-toolbar) .mini-header .mini-page-action{position:static;padding:0;border:0;background:transparent;width:auto}
+ .mini-content:has(.work-summary) .mini-header .mini-page-action,.mini-content:has(>.work-invoice-toolbar) .mini-header .mini-page-action{position:static;z-index:auto;padding:0;border:0;background:transparent;width:auto}
  .mini-content:has(.work-summary) .heading-row,.mini-content:has(>.work-invoice-toolbar) .heading-row{display:flex;align-items:start;flex-wrap:wrap;gap:8px}
  .mini-content:has(.work-summary) .mini-header .mini-primary,.mini-content:has(>.work-invoice-toolbar) .mini-header .mini-primary{min-width:0;padding-inline:12px}
 }
@@ -936,3 +939,20 @@ html[data-mini-theme="dark"]:not([data-mini-accent]) .mini-content:has(>.work-su
 @media (prefers-reduced-motion:reduce){.mini-side,.drawer-inner{scroll-behavior:auto}}
 
 :is(.mini-side,.drawer-inner) .settings-entry:not(.on) svg{color:#c5d5ef}
+
+/* Keep the draft opening and destructive action separate, including touch.
+   The remove button is a sibling, never nested in the clickable document. */
+.draft-row-shell{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
+.draft-row-shell:last-child{border-bottom:0}
+.draft-row-shell>.doc-row{flex:1;min-width:0;border-bottom:0}
+.draft-row-shell>.mini-icon{flex:0 0 40px;min-height:44px}
+.doc-list:has(.draft-row-shell)>.doc-head{padding-right:46px}
+
+/* A mobile keyboard changes visualViewport, independently of layout viewport. */
+@media (max-width:899px){
+ .pick-position-dialog[data-pick-top]:not(.mini-drawer){
+  --pick-safe-top:max(8px,env(safe-area-inset-top));--pick-safe-bottom:max(8px,env(safe-area-inset-bottom));
+  position:fixed;inset:auto 0 auto;top:calc(var(--pick-visible-top,0px) + var(--pick-safe-top));margin:0 auto;
+  max-height:max(1px,calc(var(--pick-visible-height,100dvh) - var(--pick-safe-top) - var(--pick-safe-bottom)))!important;overflow-y:auto;overscroll-behavior:contain
+ }
+}

@@ -26,6 +26,7 @@ from ledger import drafts
 urlpatterns += [
  path("api/v1/orgs/<uuid:org_id>/drafts",drafts.drafts),
  path("api/v1/orgs/<uuid:org_id>/drafts/issue",drafts.issue),
+ path("api/v1/orgs/<uuid:org_id>/drafts/discard",drafts.discard),
  path("api/v1/orgs/<uuid:org_id>/invoices/<uuid:invoice_id>",drafts.detail),
 ]
 urlpatterns += [

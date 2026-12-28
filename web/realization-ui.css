@@ -34,3 +34,8 @@
  .real-picker-row{grid-template-columns:minmax(0,1fr) 80px}.real-picker-row>div{grid-column:1/-1}
 }
 @media(max-width:350px){.real-row{grid-template-columns:18px minmax(0,1fr) 16px}.real-row-amount{grid-column:2;grid-row:3;justify-self:start;text-align:left}.real-row>svg:last-child{grid-column:3;grid-row:1/span 3}.real-actions .btn{width:100%}}
+
+/* Keep destructive control separate from the document open target. */
+.real-row-shell{display:flex;align-items:center;gap:6px;min-width:0}
+.real-row-shell>.real-row{flex:1;min-width:0}
+.real-row-shell>.mini-icon{flex:0 0 40px;min-height:44px}

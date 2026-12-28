@@ -93,6 +93,28 @@ if(engine===chromium)options.args=["--no-sandbox"];
  await qty.fill("0,001");assert.equal(await amount.inputValue(),"4");
  await qty.fill("0,0001");assert.equal(await qty.getAttribute("aria-invalid"),"true");assert.equal(await addPosition.isDisabled(),true);
  await price.fill("3950");await qty.fill("0,23");
+ // Keyboard shrink/offset are represented by a real smaller browser viewport
+ // and controllable VisualViewport events. OS keyboard itself is not emulated.
+ const keyboardPageScroll=await p.evaluate(()=>scrollY);
+ async function emulateVisibleViewport(height,offsetTop,scale=1){await p.evaluate(({height,offsetTop,scale})=>{const v=window.visualViewport;if(!v)throw Error("VisualViewport required for browser acceptance");for(const [k,value] of Object.entries({height,offsetTop,scale}))Object.defineProperty(v,k,{configurable:true,value});v.dispatchEvent(new Event("resize"));v.dispatchEvent(new Event("scroll"))},{height,offsetTop,scale})}
+ async function restoreVisibleViewport(){await p.evaluate(()=>{const v=window.visualViewport;for(const k of ["height","offsetTop","scale"])delete v[k];v.dispatchEvent(new Event("resize"));v.dispatchEvent(new Event("scroll"))})}
+ async function checkKeyboardFocus(field,height,offset){
+  await field.focus();
+  const geo=await field.evaluate(input=>{const d=input.closest("dialog"),a=input.getBoundingClientRect(),b=d.getBoundingClientRect();return {field:a.toJSON(),dialog:b.toJSON(),active:document.activeElement===input,aligned:d.hasAttribute("data-pick-top"),pageScroll:scrollY}});
+  assert.ok(geo.aligned&&geo.active&&geo.dialog.top>=offset-1&&geo.dialog.bottom<=offset+height+1,JSON.stringify(geo));
+  assert.ok(geo.field.top>=geo.dialog.top-1&&geo.field.bottom<=geo.dialog.bottom+1,JSON.stringify(geo));assert.equal(geo.pageScroll,keyboardPageScroll)
+ }
+ for(const size of ["100","125"])for(const width of [320,390,720]){
+  await p.evaluate(size=>{document.documentElement.dataset.miniSize=size},size);
+  await p.setViewportSize({width,height:320});await emulateVisibleViewport(260,24);
+  await checkKeyboardFocus(qty,260,24);await checkKeyboardFocus(price,260,24);
+  assert.equal(await qty.inputValue(),"0,23");assert.equal(await price.inputValue(),"3950");assert.equal(await amount.inputValue(),"908,5");
+  await restoreVisibleViewport();
+ }
+ await p.setViewportSize({width:320,height:230});await emulateVisibleViewport(180,18);await checkKeyboardFocus(qty,180,18);await checkKeyboardFocus(price,180,18);
+ await emulateVisibleViewport(180,18,1.5);assert.equal(await position.getAttribute("data-pick-top"),null);
+ await emulateVisibleViewport(180,18,1);await checkKeyboardFocus(qty,180,18);
+ await restoreVisibleViewport();await p.setViewportSize({width:390,height:844});
  const scale=await p.evaluate(()=>document.documentElement.dataset.miniSize);
  for(const size of ["100","125"]){
   await p.evaluate(size=>{document.documentElement.dataset.miniSize=size},size);
