@@ -1,29 +1,17 @@
-# Мини 1С · серверное приложение для счетов и расчётов
+# Mini1C real TUF review — CI only
+No production action, no publication, no release packaging. This proposal is intended for a dedicated GitHub-hosted sandbox workflow; no job has been run here. The original source patch must remain SHA256 `afa5c9a88871023020d3cb730fc269b65c40a0337cd9b83b5962b98963d939c3`.
 
-Django/SQLite, защищённый адаптивный PWA. Исходный код подготовлен как самостоятельный снимок без рабочих данных и истории частного репозитория. Все демонстрационные организации, имена, идентификаторы, реквизиты и адреса в `fixtures/browser-demo.json` вымышлены. Не используйте их для настоящих платежей. Снимок исходников отличается от ранее выпущенного пакета: не устанавливайте его на существующую рабочую базу без отдельно проверенного подписанного перехода.
+## Exact upstream evidence
+- GH CLI official release [v2.108.0](https://github.com/cli/cli/releases/tag/v2.108.0) is pinned to source commit `2f28d66fec4786d7e0fe6e549407932b73435b81` (GitHub API reports commit signature valid). Official release API lists Linux amd64 tar digest `09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e`, checksum file digest `4fd0bf8b248d6a2c9f8a2701af24241e577d0995c5bba6cdcc2e4cf81ed13cac`. CI checks both and prints exact extracted executable SHA256. Official archive distribution integrity is verified against observed GitHub release metadata; not a reproducible-build/source-to-binary attestation claim.
+- [GH trusted-root command](https://github.com/cli/cli/blob/2f28d66fec4786d7e0fe6e549407932b73435b81/pkg/cmd/attestation/trustedroot/trustedroot.go) forces `CacheValidity=0` for both public-good and GitHub mirrors.
+- [GH TUF defaults](https://github.com/cli/cli/blob/2f28d66fec4786d7e0fe6e549407932b73435b81/pkg/cmd/attestation/verification/tuf.go) chooses the CLI cache dir. [go.mod](https://github.com/cli/cli/blob/2f28d66fec4786d7e0fe6e549407932b73435b81/go.mod) pins go-gh/v2 v2.17.1, sigstore-go v1.4.2, go-tuf/v2 v2.6.0.
+- [go-gh CacheDir source](https://github.com/cli/go-gh/blob/7806604ba299ea995acbfd74cde9afddfa740d83/pkg/config/config.go) chooses `XDG_CACHE_HOME/gh`; [Sigstore TUF default options](https://github.com/sigstore/sigstore-go/blob/f1f5c2e63eec509dfe6360b822e382352f2eb59b/pkg/tuf/options.go) leave ForceCache false; [TUF loadMetadata/Refresh](https://github.com/sigstore/sigstore-go/blob/f1f5c2e63eec509dfe6360b822e382352f2eb59b/pkg/tuf/client.go) calls online Refresh when CacheValidity=0; [go-tuf online refresh/timestamp](https://github.com/theupdateframework/go-tuf/blob/04f3122f8e27b8a2f73c521c6f3ae2282a7c043a/metadata/updater/updater.go) downloads remote timestamp even if local metadata is valid.
+- Public Mini1C releases [alpha26](https://github.com/sergeyviktorovich87/mini1cpauplic/releases/tag/v0.1.1-alpha26) and [alpha27](https://github.com/sergeyviktorovich87/mini1cpauplic/releases/tag/v0.1.1-alpha27): exact commit and ZIP/bundle digests are hard-coded in driver, verified against official release API.
 
-## Возможности
-- Отдельные рабочие аккаунты и организации, роли владельца, редактора и просмотра, а также технический администратор платформы без доступа к чужим книгам.
-- Контрагенты и номенклатура, черновики счетов, точная арифметика целых копеек/тысячных долей, НДС, зафиксированные реквизиты выпущенного счёта, защищённый PDF.
-- Движения оплаты и реализации, акты сверки и сохранённые снимки, идемпотентность и проверка ревизии.
-- Черновики и фиксированные печатные формы акта/УПД-2 для ручной подписи. Формы не являются электронными подписями, счётами-фактурами или автоматическими бухгалтерскими проводками. Оплату и движение реализации фиксируют отдельно; частичное закрытие и корректировочные формы не реализованы.
-- Вход по паролю и WebAuthn, разграничение организаций, резервное копирование SQLite, опциональный настроенный оператором поиск ИНН/КПП. Платёжный банковский QR не включён.
-
-## Локальные тесты (только синтетические данные)
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-MINI_SECRET_KEY='synthetic-test-secret-key-0123456789-abcdefghijk-lmnop' MINI_HOST=testserver MINI_PRODUCTION=0 .venv/bin/python manage.py test --noinput
-.venv/bin/python scripts/test_backup.py
-.venv/bin/python scripts/test_import_cli.py
-```
-Для тестов PDF нужен `pdftotext` (Poppler). Полный пакет проверяют `deploy/release/test-packaged.sh` на одноразовом тестовом окружении; сценарий Docker требует строго одноразового runner. Он не предназначен для запуска на рабочем сервере.
-
-## Развёртывание
-Оператор отдельно настраивает собственные HTTPS-домен, прокси, секреты и закрытый том. См. `deploy/README.md`. Нельзя копировать рабочую SQLite, секреты, токены, ключи подписи или данные организаций в репозиторий. Перед обновлением или восстановлением обязательны проверенный backup и отдельная проверка точного подписанного перехода. Существующую рабочую базу этот исходный снимок автоматически не изменяет.
-
-## Импорт
-`manage.py mini_import --file <backup.json> --source <32hex> --target <UUID> --owner <username>` — предварительная проверка одной исходной организации и одной пустой целевой организации. Применение только после сверки digest, ревизии и выбранного закрытого файла резервной копии. Встроенный пример сохраняет арифметический тест: 10 контрагентов, 12 позиций, 13 выставленных счетов и один черновик, 22 движения; все данные демонстрационные. Не импортировать пример в рабочую организацию.
-
-## Лицензия
-В этом снимке нет новой лицензионной декларации для самого приложения. Публикация исходного кода сама по себе не предоставляет лицензию на его повторное использование; условия использования должен явно утвердить правообладатель. Лицензии сторонних шрифтов сохранены рядом с соответствующими файлами.
+## Required acceptance
+1. Exact pinned patch applies to pinned alpha27; official upstream archive/manifest digests verified. No token supplied to verifier or download.
+2. Fresh (no cache approval) real verify alpha26, no persistent TUF cache.
+3. CI-only approval marker from exact measured official executable, second real verify alpha26 creates metadata cache; warm real verify alpha27 shows actual inet connect in trusted-root subprocess and actual cryptographic verification.
+4. Same warm cache, isolated network namespace with no routes, real verification fails specifically as ATTESTATION_TRUST_ROOT_UNAVAILABLE and never starts bundle verify. Any success is a security failure. No fallback to a previously exported JSONL.
+5. Restored network verifies alpha27 again. Export JSONL lives only in disposable candidate work scopes; each scope must be removed after success or failure, no exported JSONL remains in state/cache. Validated TUF target JSON is not the exported JSONL and may remain.
+6. CI observed binary SHA is evidence for independent review, not automatic production approval. A different binary or distribution requires new review. Real online/offline tests have not been executed in this preparation. A failed namespace, unavailable strace, network issue, unsupported CLI flag, source pin mismatch or failed verification blocks approval.
