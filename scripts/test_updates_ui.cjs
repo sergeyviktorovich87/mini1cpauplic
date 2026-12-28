@@ -22,7 +22,7 @@ function rendered(n){return n instanceof Node?n.children.map(rendered).join(" ")
 function all(n,tag){return n instanceof Node?[...(n.tagName===tag?[n]:[]),...n.children.flatMap(c=>all(c,tag))]:[]}
 (async()=>{
  for(const [state,pending,stale] of [["unconfigured",false,false],["unavailable",false,false],["ready",false,false],["checking",false,false],["available",false,false],["available",false,true],["ready",true,false],["applying",false,false],["up_to_date",false,false],["updated",false,false],["held",false,false],["error",false,false]]){
-  ctx.response={state,pending,stale,configured:state!=="unconfigured",auto_enabled:true,current_version:"0.1.1-alpha25",available:"0.1.1-alpha26",checked_at:"2026-12-27T05:00:00Z",can_check:!pending,can_apply:state==="available"&&!pending&&!stale,changes:["Синтетическое исправление"]};
+  ctx.response={state,pending,stale,configured:state!=="unconfigured",auto_enabled:true,current_version:"0.1.1-alpha26",available:"0.1.1-alpha27",checked_at:"2026-12-27T05:00:00Z",can_check:!pending,can_apply:state==="available"&&!pending&&!stale,changes:["Синтетическое исправление"]};
   await e("updatesScreen()");
   const card=all(app,"section")[0];assert.ok(card,state);
   assert.doesNotMatch(rendered(card),/\bnull\b|\bundefined\b/,state+" must not contain coerced optional children");
@@ -36,7 +36,7 @@ function all(n,tag){return n instanceof Node?[...(n.tagName===tag?[n]:[]),...n.c
  const retryAt=Math.floor(Date.now()/1000)+120;
  const yakutsk=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Yakutsk",dateStyle:"short",timeStyle:"short"}).format(new Date(retryAt*1000))+" (Якутск)";
  for(const [reason,notice] of [["GITHUB_RATE_LIMITED","GitHub временно ограничил запросы."],["GITHUB_RATE_BUDGET_LOW","Лимита запросов GitHub недостаточно для безопасной проверки."],["ATTESTATION_TRUST_ROOT_UNAVAILABLE","Не удалось получить корневые сертификаты для проверки подписи."]]){
-  ctx.response={state:"error",pending:false,configured:true,current_version:"0.1.1-alpha26",checked_at:new Date().toISOString(),can_check:false,can_apply:false,advice:{reason,retry_at:retryAt,message:"UNTRUSTED_SENTINEL"}};
+  ctx.response={state:"error",pending:false,configured:true,current_version:"0.1.1-alpha27",checked_at:new Date().toISOString(),can_check:false,can_apply:false,advice:{reason,retry_at:retryAt,message:"UNTRUSTED_SENTINEL"}};
   await e("updatesScreen()");const card=all(app,"section")[0],output=rendered(card);
   assert.ok(output.includes(notice+" Повторить проверку после "+yakutsk+"."),reason);assert.doesNotMatch(output,/UNTRUSTED_SENTINEL|\bnull\b|\bundefined\b/);
   assert.equal(all(card,"button")[0].disabled,true);assert.equal(all(card,"button")[1].disabled,true);
@@ -47,7 +47,7 @@ function all(n,tag){return n instanceof Node?[...(n.tagName===tag?[n]:[]),...n.c
 
  const card=()=>all(app,"section")[0], buttons=()=>all(card(),"button");
  const reset=()=>{if(card())card().isConnected=false;timers.clear()};
- const base={state:"available",pending:false,configured:true,stale:false,current_version:"0.1.1-alpha25",available:"0.1.1-alpha26",checked_at:new Date().toISOString(),can_check:true,can_apply:true,request_id:"old",changes:["test"]};
+ const base={state:"available",pending:false,configured:true,stale:false,current_version:"0.1.1-alpha26",available:"0.1.1-alpha27",checked_at:new Date().toISOString(),can_check:true,can_apply:true,request_id:"old",changes:["test"]};
  let calls=[],responses=[],fallback=null;
  ctx.mockApi=async(path,method,payload)=>{calls.push({path,method,payload});const v=responses.length?responses.shift():fallback;if(v instanceof Error)throw v;return v};
  e('api=mockApi');
