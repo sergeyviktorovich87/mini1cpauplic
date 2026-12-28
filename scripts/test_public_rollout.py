@@ -5,17 +5,17 @@ import hashlib, json, os, pathlib, re, sys, tempfile, uuid
 from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 APP=pathlib.Path('/opt/mini1c')
-OLD='0.1.1-alpha28'
-TARGET='0.1.1-alpha29'
-OLD_COMMIT='0ef803aa81f787f40bd503ff9ab9e641a0b86446'
-OLD_RUNTIME='da19a1eecbea57577ea5633fe74b37c187ce3714a0a8d1c5f4a5de5a4f4851ef'
+OLD='0.1.1-alpha29'
+TARGET='0.1.1-alpha30'
+OLD_COMMIT='9f9d67e958180fb6f581c4b0bc731f4a25fc0803'
+OLD_RUNTIME='177ada8b3668059ddfd4496f1053aa771e41a2480087a0e7c8e1624eb74dfe33'
 BUNDLE=b'SYNTHETIC_ATTESTATION_BOUNDARY_NOT_SIGSTORE'
 assert os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
 assert (APP/'.rollout-fixture').read_text().strip()==os.environ['GITHUB_RUN_ID']+':'+os.environ['GITHUB_RUN_ATTEMPT']
 archive,commit,scratch=pathlib.Path(sys.argv[1]),sys.argv[2],pathlib.Path(sys.argv[3])
 assert re.fullmatch(r'[0-9a-f]{40}',commit) and commit!=OLD_COMMIT
 sys.dont_write_bytecode=True
-# Exact alpha28 installed reviewed host source; candidate transport only mocked.
+# Exact alpha29 installed reviewed host source; candidate transport only mocked.
 old_host=APP/'releases'/OLD/'deploy/auto-update/updater.py'
 assert hashlib.sha256(old_host.read_bytes()).hexdigest()=='311769d4def85cfe0a2fac7878aa0969512a13ea0041032ffddcd5e58c81f6c4'
 sys.path.insert(0,str(old_host.parent))

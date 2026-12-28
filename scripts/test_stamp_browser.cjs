@@ -1,5 +1,5 @@
 const {chromium,webkit}=require("playwright"),assert=require("node:assert/strict");
-const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headless:true};if(engine===chromium)options.args=["--no-sandbox"];
+const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headless:true};if(process.env.MINI_BROWSER_PATH)options.executablePath=process.env.MINI_BROWSER_PATH;if(engine===chromium)options.args=["--no-sandbox"];
 (async()=>{const browser=await engine.launch(options);try{
  const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:320,height:780},acceptDownloads:true});
  const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
@@ -18,17 +18,18 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
  await open();await layout();
  for(const width of [320,390]){await p.setViewportSize({width,height:780});await layout();if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/stamp-profile-"+(process.env.MINI_BROWSER||"chromium")+"-"+width+".png"})}
  await p.getByLabel("Печать",{exact:true}).setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:upload});
- const req=p.waitForRequest(r=>r.method()==="POST"&&r.url().endsWith("/print-assets"));await b("Сохранить: Печать").click();const sent=(await req).postDataJSON();assert.equal(sent.kind,"stamp");assert.equal(sent.mime,"image/png");await p.getByText("Сохранено",{exact:true}).waitFor();await ready("Реквизиты");await open();await p.getByText("Печать · сохранено",{exact:true}).waitFor();
- await p.getByLabel("Подпись",{exact:true}).setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:upload});await b("Сохранить: Подпись").click();await p.getByText("Сохранено",{exact:true}).waitFor();await ready("Реквизиты");
- await open();await p.getByText("Подпись · сохранено",{exact:true}).waitFor();await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Главная");
+ const req=p.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/print-assets"));await b("Сохранить: Печать").click();const stampResponse=await req,sent=stampResponse.request().postDataJSON();assert.equal(stampResponse.status(),201);assert.equal(sent.kind,"stamp");assert.equal(sent.mime,"image/png");const stamp=(await stampResponse.json()).asset;assert.ok(stamp);
+ await p.getByText("Сохранено",{exact:true}).waitFor();await ready("Реквизиты");await open();await p.getByText("Печать · сохранено",{exact:true}).waitFor();await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Главная");
  const fs=require("node:fs/promises");
- const selections=()=>({stamp:p.getByRole("combobox",{name:"Печать",exact:true}),signature:p.getByRole("combobox",{name:"Подпись",exact:true})});
- const openTerms=async()=>{await p.getByRole("heading",{name:"Условия оплаты",exact:true}).waitFor();const x=selections();assert.ok(await x.stamp.isVisible()&&await x.signature.isVisible());return x};
+ const checkbox=()=>p.getByRole("checkbox",{name:"Печать и подпись",exact:true});
+ const openTerms=async()=>{await p.getByRole("heading",{name:"Условия оплаты",exact:true}).waitFor();const x=checkbox();assert.ok(await x.isVisible());assert.equal(await p.getByRole("combobox",{name:"Печать",exact:true}).count(),0);assert.equal(await p.getByRole("combobox",{name:"Подпись",exact:true}).count(),0);return x};
+ const mark=async x=>x.evaluate(el=>({checked:el.checked,mixed:el.indeterminate,disabled:el.disabled,valid:el.checkValidity()}));
+ const posts=[];p.on("request",r=>{if(r.method()==="POST"&&r.url().endsWith("/drafts"))posts.push(r.postDataJSON())});
  const response=path=>p.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname.endsWith(path));
  async function save(expected,number){
   const res=response("/drafts");await b("Сохранить черновик").click();const r=await res;
   assert.equal(r.status(),201,(await r.text()).slice(0,200));
-  const body=r.request().postDataJSON().invoice;assert.equal(body.number,number);assert.deepEqual(Object.keys(body.print_assets).sort(),[...expected].sort());
+  const body=r.request().postDataJSON().invoice;assert.equal(body.number,number);assert.deepEqual(body.print_assets,expected);
   await ready("Счета")
  }
  async function draft(number,expected){
@@ -36,42 +37,58 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
   const buyer=p.locator('select[name="party"]');assert.ok(await buyer.isVisible());await buyer.selectOption({label:"Покупатель"});
   await p.getByLabel("Номер (пусто — автоматически)",{exact:true}).fill(String(number));
   await b("Добавить").click();const line=p.getByRole("dialog",{name:"Новая позиция"});await line.waitFor();await line.getByLabel("Позиция",{exact:true}).fill("Товар");await line.getByLabel("Цена, ₽",{exact:true}).fill("3950");await b("Готово",line).click();await line.waitFor({state:"detached"});
-  const x=await openTerms();
-  for(const [kind,select] of Object.entries(x)){
-   assert.equal(await select.inputValue(),"");
-   assert.equal(await select.evaluate(el=>el.checkValidity()),true,"Optional "+kind+" must not block invoice save");
-   if(expected.includes(kind))await select.selectOption({label:"Добавить изображение"});
-  }
-  for(const select of Object.values(x))assert.equal(await select.evaluate(el=>el.checkValidity()),true);
+  const x=await openTerms(),before=posts.length;
+  assert.deepEqual(await mark(x),{checked:false,mixed:false,disabled:false,valid:true});
+  if(Object.keys(expected).length)await x.click();
+  assert.equal((await mark(x)).checked,Object.keys(expected).length>0);
+  assert.equal(posts.length,before,"Checkbox must not auto-save");
   if(number===3)for(const width of [320,390,720]){await p.setViewportSize({width,height:780});await layout();if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/stamp-invoice-"+(process.env.MINI_BROWSER||"chromium")+"-"+width+".png"})}
   await save(expected,number)
  }
- async function openDraft(number){await b("Открыть черновик № "+number).click();await ready("Черновик")}
+ async function openDraft(number){const target=b("Открыть черновик № "+number);if(!await target.isVisible()){await b("Черновики",p.locator(".work-invoice-tabs")).click();await ready("Счета")}await target.click();await ready("Черновик")}
  async function readPdf(number,hasImage){
   await b("Открыть счёт № "+number).click();await ready("Счёт № "+number);
   const event=p.waitForEvent("download");await b("Скачать PDF").click();const dl=await event;
   assert.equal(dl.suggestedFilename(),"invoice-"+number+".pdf");
   const raw=await fs.readFile(await dl.path());assert.ok(raw.toString("latin1").startsWith("%PDF-"));
   assert.equal(raw.includes(Buffer.from("/Subtype /Image")),hasImage,"PDF image presence for invoice "+number);
-  await back("К списку");await ready("Счета");
+  await back("К списку");await ready("Счета");return raw;
  }
  async function issue(number,hasImage){
   await openDraft(number);
   const issued=response("/drafts/issue");await b("Выставить сохранённый черновик").click();assert.equal((await issued).status(),201);await ready("Счета");
-  await readPdf(number,hasImage)
+  return await readPdf(number,hasImage)
  }
- await draft(1,[]);await issue(1,false);
- await draft(2,["stamp"]);await issue(2,true);
- await draft(3,["stamp","signature"]);await issue(3,true);
- await draft(4,["stamp"]);
+ await draft(1,{});const pdf1=await issue(1,false);
+ await draft(2,{stamp});const pdf2=await issue(2,true);
+ // Saved partial drafts predate the second uploaded image.
+ await draft(5,{stamp});await draft(7,{stamp});
+ await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");await open();
+ await p.getByLabel("Подпись",{exact:true}).setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:upload});
+ const signed=response("/print-assets");await b("Сохранить: Подпись").click();const signRes=await signed;assert.equal(signRes.status(),201);const signature=(await signRes.json()).asset;assert.ok(signature&&signature!==stamp);
+ await ready("Реквизиты");await open();await p.getByText("Подпись · сохранено",{exact:true}).waitFor();await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Счета");
+ await openDraft(5);let legacy=await openTerms();
+ assert.deepEqual(await mark(legacy),{checked:true,mixed:true,disabled:false,valid:true});
+ await p.getByLabel("Комментарий",{exact:true}).fill("Тест: не изменять ранее выбранные изображения");
+ await save({stamp},5);const pdf5=await issue(5,true);
+ await openDraft(7);legacy=await openTerms();assert.equal((await mark(legacy)).mixed,true);
+ let beforeToggle=posts.length;await legacy.click();assert.deepEqual(await mark(legacy),{checked:false,mixed:false,disabled:false,valid:true});await legacy.click();assert.deepEqual(await mark(legacy),{checked:true,mixed:false,disabled:false,valid:true});assert.equal(posts.length,beforeToggle);
+ await save({stamp,signature},7);await issue(7,true);
+ await draft(3,{stamp,signature});const pdf3=await issue(3,true);
+ await draft(4,{stamp,signature});
  await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");await open();
  p.once("dialog",d=>d.accept());const removed=response("/print-assets");await b("Убрать: Печать").click();assert.equal((await removed).status(),201);await ready("Реквизиты");await open();await p.getByText("Печать · не задано",{exact:true}).waitFor();
  await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Счета");await openDraft(4);
  const rejected=response("/drafts/issue");await b("Выставить сохранённый черновик").click();assert.equal((await rejected).status(),409);await ready("Черновик");
- const stale=await openTerms();assert.equal(await stale.stamp.locator("option:checked").textContent(),"Устарело — выберите актуальное");
- await stale.stamp.selectOption({label:"Не включать"});await save([],4);await issue(4,false);
- // Retiring a current asset must not change previously issued stamped or unstamped PDFs.
- await readPdf(1,false);await readPdf(2,true);await readPdf(3,true);
+ const stale=await openTerms();assert.deepEqual(await mark(stale),{checked:true,mixed:true,disabled:false,valid:true});assert.match(await p.locator(".invoice-print-hint").innerText(),/устаревшие/);
+ await p.getByLabel("Комментарий",{exact:true}).fill("Тест: устаревшие изображения не меняются сами");
+ const staleSave=response("/drafts");await b("Сохранить черновик").click();const staleRes=await staleSave;assert.equal(staleRes.status(),409);assert.deepEqual(staleRes.request().postDataJSON().invoice.print_assets,{stamp,signature});await ready("Черновик");
+ beforeToggle=posts.length;await stale.click();assert.deepEqual(await mark(stale),{checked:false,mixed:false,disabled:false,valid:true});assert.equal(posts.length,beforeToggle);
+ await save({},4);await issue(4,false);
+ // Only the still-configured signature may be selected on a fresh invoice.
+ await draft(6,{signature});await issue(6,true);
+ // Synthetic fixture enables ReportLab invariant mode for exact byte comparison.
+ assert.deepEqual(await readPdf(1,false),pdf1);assert.deepEqual(await readPdf(2,true),pdf2);assert.deepEqual(await readPdf(3,true),pdf3);assert.deepEqual(await readPdf(5,true),pdf5);
  // Explicit cookie cleanup only in this isolated browser context.
  await ctx.clearCookies();await p.setViewportSize({width:390,height:780});await login("editor","test-demo-password-E4");await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");assert.equal(await p.locator(".print-images-panel").count(),0);
  await ctx.clearCookies();await login("viewer","test-demo-password-V3");assert.equal(await b("Новый счёт").count(),0);await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");assert.equal(await p.locator(".print-images-panel").count(),0);

@@ -15,6 +15,9 @@ from ledger.models import Membership
 viewer=get_user_model().objects.create_user(username="viewer",password="test-demo-password-V3")
 Membership.objects.create(user=viewer,organization=oa,role="viewer")
 if os.environ.get("MINI_STAMP_FIXTURE")=="1":
+    # Deterministic PDF byte comparisons only for this disposable fixture.
+    from reportlab import rl_config
+    rl_config.invariant=1
     from ledger.test_stamp_assets import acct,number
     from ledger.models import OrganizationProfile,Party,PartyDetails
     pr=OrganizationProfile.objects.get(organization=oa);bic="123456789"

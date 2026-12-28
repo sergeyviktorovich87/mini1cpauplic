@@ -864,7 +864,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha29"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha30"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -1527,6 +1527,32 @@ function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  trackInvoiceModal(dialog,()=>{if(!dialog.open)return null;const state={page:search.value.trim()===requestedText&&kind===requestedKind?requestedPage:1,query:search.value.trim(),kind,splitRatio,selected:[...selected],scroll:{page:currentPage,query,kind,catalog:catalogScroll.scrollTop||0,selected:selectedRows.scrollTop||0},position:positionDialog?.open?positionState?.():restorePosition};return ()=>{if(!invoiceCatalogCurrent(scope))return false;showInvoiceBulkCatalog(scope,capacity,commit,state);return true}});
  syncAll();requestPage(currentPage,query)
 }
+function invoicePrintSelection(current,saved){
+ const kinds=["stamp","signature"],take=assets=>Object.fromEntries(kinds.filter(k=>assets?.[k]).map(k=>[k,assets[k]]));
+ const available=take(current);let selected=take(saved);
+ const state=()=>{
+  const included=Object.keys(selected),configured=Object.keys(available);
+  const stale=included.some(k=>selected[k]!==available[k]);
+  const partial=included.length>0&&included.some(k=>selected[k]===available[k])&&configured.some(k=>selected[k]!==available[k]);
+  let hint="Изображения в печатной форме (не ЭП).";
+  if(stale)hint+=" В черновике есть устаревшие изображения. Снимите галочку, чтобы убрать их; при повторном включении будут выбраны только актуальные.";
+  else if(partial)hint+=" Ранее выбранные изображения сохранены. Снимите и снова установите галочку, чтобы включить все настроенные.";
+  else if(configured.length===1)hint+=" Настроена только "+(configured[0]==="stamp"?"печать":"подпись")+". При включении будет добавлена только она.";
+  else if(!configured.length)hint+=" Изображения не настроены в реквизитах организации.";
+  return {checked:included.length>0,indeterminate:stale||partial,disabled:!included.length&&!configured.length,hint}
+ };
+ return {snapshot:()=>({...selected}),state,toggle:()=>{selected=Object.keys(selected).length?{}:{...available};return state()}}
+}
+function invoicePrintCheckbox(current,saved){
+ const selection=invoicePrintSelection(current,saved);
+ const control=el("input",{type:"checkbox",name:"print_images","aria-describedby":"invoice-print-images-hint"});
+ const hint=el("p",{id:"invoice-print-images-hint",class:"invoice-print-hint","aria-live":"polite"});
+ const sync=state=>{control.checked=state.checked;control.indeterminate=state.indeterminate;control.disabled=state.disabled;hint.textContent=state.hint};
+ sync(selection.state());
+ // Explicit toggle only. Never recompute saved IDs merely from current settings.
+ control.addEventListener("change",()=>sync(selection.toggle()));
+ return {element:el("div",{class:"invoice-print-choice"},el("label",{class:"invoice-print-check"},control,el("span",{},"Печать и подпись")),hint),selection}
+}
 async function invoiceForm(draft){
  if(!canWrite())throw Error("У вас нет права редактировать документы");
  if(orgProfileReady!==true)throw Error("Сначала настройте реквизиты организации");
@@ -1639,13 +1665,13 @@ async function invoiceForm(draft){
  empty=el("p",{class:"invoice-empty"},"Добавьте позицию вручную или подберите из номенклатуры.");
  const headings=el("div",{class:"invoice-table-head","aria-hidden":"true"},el("span",{},"№"),el("span",{},"Наименование"),el("span",{class:"line-qty"},"Кол-во"),el("span",{class:"line-unit"},"Ед."),el("span",{class:"line-price"},"Цена, ₽"),el("span",{},"Сумма, ₽"));
  const positions=el("section",{class:"invoice-positions invoice-editor-panel","aria-labelledby":"invoice-positions-heading"},el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-positions-heading"},"Товары и услуги"),el("span",{class:"invoice-position-count","aria-live":"polite"},"Позиций: ",positionCount)),el("div",{class:"invoice-table-toolbar"},addButton,pickButton),el("div",{class:"invoice-table"},headings,lines,empty));
- const assetChoices=[["stamp","Печать"],["signature","Подпись"]].map(([kind,label])=>{const current=data.print_assets?.[kind],saved=d.print_assets?.[kind];const select=choice("print_"+kind,[["","Не включать"],...(current?[[current,"Добавить изображение"]]:[]),...(saved&&saved!==current?[[saved,"Устарело — выберите актуальное"]]:[])],saved||"");select.required=false;select.setAttribute("aria-label",label);return field(label,select)});
- const terms=el("section",{class:"invoice-terms invoice-editor-panel","aria-labelledby":"invoice-terms-heading"},el("h2",{class:"invoice-panel-heading",id:"invoice-terms-heading"},"Условия оплаты"),field("Оплатить до",input("due",d.due,"date")),field("НДС",choice("vat",["none","0","5","7","10","22","20"].map(v=>[v,v==="none"?"Без НДС":v==="20"?"Включая НДС 20% (реализация до 2026)":"Включая НДС "+v+"%"]),d.vat)),orgDemo===false?el("div",{},text("Изображения в печатной форме (не ЭП)"),assetChoices):null,field("Комментарий",el("textarea",{name:"note",rows:"3",maxlength:"500"},d.note||"")));
+ const printChoice=orgDemo===false?invoicePrintCheckbox(data.print_assets,d.print_assets):null;
+ const terms=el("section",{class:"invoice-terms invoice-editor-panel","aria-labelledby":"invoice-terms-heading"},el("h2",{class:"invoice-panel-heading",id:"invoice-terms-heading"},"Условия оплаты"),field("Оплатить до",input("due",d.due,"date")),field("НДС",choice("vat",["none","0","5","7","10","22","20"].map(v=>[v,v==="none"?"Без НДС":v==="20"?"Включая НДС 20% (реализация до 2026)":"Включая НДС "+v+"%"]),d.vat)),printChoice?.element||null,field("Комментарий",el("textarea",{name:"note",rows:"3",maxlength:"500"},d.note||"")));
  editor=form([el("div",{class:"editor-main"},metadata,positions,terms)],f=>{
   if(draft&&!dirty){alert("Изменений нет. Можно выставить сохранённый черновик.");return}
   if(!lines.children.length)throw Error("Добавьте хотя бы одну позицию");
   const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2)}})};
-  if(orgDemo===false)inv.print_assets=Object.fromEntries(["stamp","signature"].map(k=>[k,f.get("print_"+k)]).filter(x=>x[1]));
+  if(printChoice)inv.print_assets=printChoice.selection.snapshot();
   if(!inv.party)throw Error("Выберите контрагента");
   const payload={draft:draft?.id||null,invoice:inv};
   if(draft&&d.vat==="20"&&inv.vat!=="20"){

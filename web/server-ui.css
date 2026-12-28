@@ -956,3 +956,8 @@ html[data-mini-theme="dark"]:not([data-mini-accent]) .mini-content:has(>.work-su
   max-height:max(1px,calc(var(--pick-visible-height,100dvh) - var(--pick-safe-top) - var(--pick-safe-bottom)))!important;overflow-y:auto;overscroll-behavior:contain
  }
 }
+
+.invoice-print-choice{min-width:0;display:grid;gap:4px}
+.invoice-print-check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600;cursor:pointer}
+.invoice-print-check input[type=checkbox]{width:22px;height:22px;min-height:0;flex:0 0 22px;padding:0;accent-color:var(--accent);appearance:auto}
+.invoice-print-hint{margin:0;color:var(--muted);font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}

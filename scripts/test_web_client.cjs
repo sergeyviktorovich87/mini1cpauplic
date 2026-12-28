@@ -153,5 +153,18 @@ ev("var published=[];ensureShell=()=>new Node();syncShell=()=>{};render=()=>publ
  assert.equal(directEv("lastDialog.closed"),false);assert.equal(directEv("events.length"),0);
  directEv("openSource();revokeOnSession=true;pick(0)");await directEv("last");
  assert.deepEqual(JSON.parse(directEv("JSON.stringify(events)")),[["hidden"]]);
+ // Saved print asset IDs are frozen until an explicit native checkbox toggle.
+ ev(`var sel=invoicePrintSelection({stamp:"s1",signature:"g1"},null)`);
+ assert.equal(ev("sel.state().checked"),false);assert.equal(ev("sel.state().disabled"),false);
+ assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{});
+ ev("sel.toggle()");assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{stamp:"s1",signature:"g1"});
+ ev("sel=invoicePrintSelection({stamp:'s1',signature:'g1'},{stamp:'s1'})");
+ assert.equal(ev("sel.state().checked"),true);assert.equal(ev("sel.state().indeterminate"),true);assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{stamp:"s1"});
+ ev("sel.toggle()");assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{});
+ ev("sel.toggle()");assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{stamp:"s1",signature:"g1"});
+ ev("sel=invoicePrintSelection({stamp:'updated'},{stamp:'old',signature:'old-sign'})");
+ assert.equal(ev("sel.state().indeterminate"),true);assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{stamp:"old",signature:"old-sign"});
+ ev("sel.toggle();sel.toggle()");assert.deepEqual(JSON.parse(ev("JSON.stringify(sel.snapshot())")),{stamp:"updated"});assert.equal(ev("sel.state().indeterminate"),false);
+ ev("sel=invoicePrintSelection({}, {stamp:'old'})");assert.equal(ev("sel.state().disabled"),false);ev("sel.toggle()");assert.equal(ev("sel.state().disabled"),true);
  console.log("CLIENT_STATE_OK: exact-key retry, account isolation, delayed-org read race, dirty guard, exact money, direct realization");
 })().catch(e=>{console.error(e);process.exit(1)});
