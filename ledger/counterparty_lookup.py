@@ -12,7 +12,7 @@ from django.db import transaction,OperationalError
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from .finance import member
-from .permissions import access
+from .permissions import access,workspace_owner
 from .models import OrganizationProfile,LoginWindow,Passkey
 from .views import body,reply
 from .lookup_common import LookupError,validate_query,validate_safe
@@ -23,12 +23,14 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kw):return None
 def configured():return getattr(settings,'INN_LOOKUP_ENABLED',False) is True
 def live(org):return OrganizationProfile.objects.filter(organization=org,demo=False).exists()
-def gate(request,org_id):
+def gate(request,org_id,profile=False):
     if not request.user.is_authenticated:raise LookupError('authentication_required',401)
     if request.headers.get('X-Mini-Actor')!=str(request.user.pk):raise LookupError('account_changed',401)
     org=member(request,org_id)
     if not org:raise LookupError('not_found',404)
-    if not access(request.user,org,('owner','editor')):raise LookupError('forbidden',403)
+    if profile:
+        if not access(request.user,org,('owner',)) or (settings.WORKSPACES_ENABLED and not workspace_owner(request.user,org.workspace)):raise LookupError('forbidden',403)
+    elif not access(request.user,org,('owner','editor')):raise LookupError('forbidden',403)
     return org
 def fresh_session(request):
     # The configured backend is Django DB sessions; never rely on request.session's loaded dict.
@@ -75,29 +77,38 @@ def provider_lookup(inn,kpp):
         if isinstance(e,LookupError):raise
         raise LookupError('lookup_invalid_response',502)
     return validate_safe(result,inn,kpp)
+def lookup_allowed(org,profile):
+    if not profile:return live(org)
+    return not OrganizationProfile.objects.filter(organization=org,demo=True).exists()
+def check_profile_inn(org,inn):
+    saved=OrganizationProfile.objects.filter(organization=org).first()
+    if saved and saved.data.get('inn') and saved.data['inn']!=inn:raise LookupError('profile_inn_mismatch',409)
 @require_http_methods(['GET','POST'])
-def lookup(request,org_id):
+def lookup(request,org_id,profile=False):
     try:
         with transaction.atomic():
-            org=gate(request,org_id)
+            if profile:fresh_session(request)
+            org=gate(request,org_id,profile)
             if request.method=='GET':
-                active=live(org)
+                active=lookup_allowed(org,profile)
                 enabled=configured() and active
                 reason='ready' if enabled else 'organization_not_ready' if not active else 'not_configured'
                 return reply({'enabled':enabled,'reason':reason,'revision':org.revision})
-            if not live(org):raise LookupError('lookup_demo_disabled',403)
+            if not lookup_allowed(org,profile):raise LookupError('lookup_demo_disabled',403)
             if not configured():raise LookupError('lookup_disabled',503)
             try:d=body(request,['inn'],['kpp']);inn,kpp=validate_query(d['inn'],d.get('kpp',''))
             except LookupError:raise
             except (ValueError,TypeError,KeyError,UnicodeError):raise LookupError('invalid_input')
+            if profile:check_profile_inn(org,inn)
             if not lookup_slot(request.user):raise LookupError('lookup_throttled',429)
         if not LOOKUP_BUSY.acquire(blocking=False):raise LookupError("lookup_busy",503)
         try:result=provider_lookup(inn,kpp)
         finally:LOOKUP_BUSY.release()
         with transaction.atomic():
             fresh_session(request)
-            org=gate(request,org_id)
-            if not live(org) or not configured():raise LookupError('lookup_disabled',503)
+            org=gate(request,org_id,profile)
+            if not lookup_allowed(org,profile) or not configured():raise LookupError('lookup_disabled',503)
+            if profile:check_profile_inn(org,inn)
             result['revision']=org.revision
         return reply(result)
     except LookupError as e:

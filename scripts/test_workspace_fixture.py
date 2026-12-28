@@ -27,6 +27,20 @@ oa2=Organization.objects.create(id="20202020-2020-4020-8020-202020202020",name="
 oc=Organization.objects.create(id="30303030-3030-4030-8030-303030303030",name="C",workspace=wc)
 Membership.objects.bulk_create([Membership(organization=oa,user=a,role="owner"),Membership(organization=oa2,user=a,role="owner"),Membership(organization=oc,user=c,role="owner"),Membership(organization=oa,user=b,role="editor"),Membership(organization=oc,user=b,role="viewer")])
 PlatformAdministrator.objects.create(user=p)
+# Test-only provider for first-time owner profile lookup; never calls an external registry.
+from django.conf import settings
+from ledger import counterparty_lookup
+from ledger.test_counterparty_lookup import INN,KPP1
+settings.INN_LOOKUP_ENABLED=True
+def synthetic_profile_provider(inn,kpp):
+    if inn==INN and kpp in ('',KPP1):
+        row={'name':'Рабочая организация один','inn':inn,'kpp':KPP1,'address':'Учебная улица','status':'ACTIVE','branch':'MAIN'}
+    elif inn=='123456789047' and kpp=='':
+        row={'name':'Рабочая организация два','inn':inn,'kpp':'','address':'','status':'ACTIVE','branch':'INDIVIDUAL'}
+    else:
+        return {'found':[],'limited':False}
+    return {'found':[row],'limited':False}
+counterparty_lookup.provider_lookup=synthetic_profile_provider
 def secure_app(environ,start_response):
     environ["wsgi.url_scheme"]="https"
     return app(environ,start_response)
