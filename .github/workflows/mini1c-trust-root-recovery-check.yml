@@ -1,0 +1,58 @@
+name: Independently verify official trust roots for Mini1C emergency recovery
+on:
+  push:
+    branches: ['audit/2026-12-28-trust-root-recovery']
+    paths: ['.github/workflows/mini1c-trust-root-recovery-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch official TUF root and verify pinned public release attestations
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REPOSITORY" = "sergeyviktorovich87/mini1cpauplic"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          ghbin="$(command -v gh)"
+          [[ "$ghbin" = /usr/bin/gh || "$ghbin" = /usr/local/bin/gh ]]
+          test "$(stat -c %u "$ghbin")" = 0
+          test ! -L "$ghbin"
+          [[ $(( 8#$(stat -c %a "$ghbin") & 022 )) = 0 ]]
+          d="$RUNNER_TEMP/mini1c-independent-trust"
+          mkdir -m 700 "$d" "$d/gh"
+          clean() { env -i PATH=/usr/bin:/bin HOME="$d/gh" GH_CONFIG_DIR="$d/gh" GH_HOST=github.com GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 NO_COLOR=1 LC_ALL=C.UTF-8 "$ghbin" "$@"; }
+          clean --version
+          clean attestation trusted-root > "$d/trusted-root.jsonl"
+          test -s "$d/trusted-root.jsonl"
+          test "$(wc -c <"$d/trusted-root.jsonl")" -le 4194304
+          date -u +%s > "$d/fetched-at.txt"
+          cd "$d"
+          verify() {
+            local version="$1" commit="$2" ziphash="$3" bundlehash="$4" sumhash="$5" name base
+            name="Mini-1C-v$version-pilot.zip"
+            base="https://github.com/sergeyviktorovich87/mini1cpauplic/releases/download/v$version"
+            for file in "$name" "$name.intoto.jsonl" "$name.sha256"; do
+              curl --disable -fLsS --retry 2 --proto '=https' --proto-redir '=https' --max-time 120 -o "$file" "$base/$file"
+            done
+            printf '%s  %s\n' "$ziphash" "$name" "$bundlehash" "$name.intoto.jsonl" "$sumhash" "$name.sha256" | sha256sum --strict -c -
+            sha256sum --strict -c "$name.sha256"
+            clean attestation verify "$name" --bundle "$name.intoto.jsonl" --custom-trusted-root "$d/trusted-root.jsonl" --repo sergeyviktorovich87/mini1cpauplic --signer-workflow sergeyviktorovich87/mini1cpauplic/.github/workflows/mini1c-public-release.yml --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1 --format json > "$d/verified-$version.json"
+            jq -e 'type == "array" and length > 0 and length <= 100 and all(.[]; (.verificationResult.signature.certificate.sourceRepositoryIdentifier|tostring) == "1511372361")' "$d/verified-$version.json"
+            echo "VERIFIED_PINNED_RELEASE $version $commit $ziphash"
+          }
+          verify 0.1.1-alpha26 056a9129b3334fac6286e902db153b295de4f1f1 dafda0f13cf37610ddc8267c7748b4fef1dcf6f0ab487acf2823d7fb5dfe2318 ffa64ef77a4cf0e5653268d91533d5c9e87680428e621f3a833172568ede4ec5 0bbabede7a934c610a9fa0633059a938fb708e9e14636cd53713831e9b4acdbc
+          verify 0.1.1-alpha27 f54e52c835f252641eec0eae9edb95a33d959b60 48275f856a2a6c02fd6f66cc46176d0872f354dd2b53eb6266071311932fff8f ab4b3b6da0b781d961cab9ea9fd4332079e0a4bb0e73c77f9a585b1a52a70051 7344def95881f534114ef9c1a14551c646872aeb3c208673f44bc6f1e2270768
+          sha256sum trusted-root.jsonl
+          wc -c trusted-root.jsonl
+          cat fetched-at.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mini1c-independent-official-root
+          path: |
+            ${{ runner.temp }}/mini1c-independent-trust/trusted-root.jsonl
+            ${{ runner.temp }}/mini1c-independent-trust/fetched-at.txt
+          if-no-files-found: error
+          retention-days: 1
