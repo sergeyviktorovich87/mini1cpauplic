@@ -72,6 +72,9 @@ def drafts_read(request,org):
 @require_GET
 def summary(request,org_id):
     def read(org):
+        if 'register' in request.GET:
+            from .register import documents
+            return documents(request, org)
         month=month_param(request,True)
         q=enriched(invoices_base(org,month).exclude(status='void'))
         total=q.aggregate(gross=Sum('total',default=0),received=Sum('paid',default=0))
@@ -79,4 +82,4 @@ def summary(request,org_id):
         overdue=late.aggregate(gross=Sum('total',default=0),received=Sum('paid',default=0))
         if total['gross']>MAX_AGGREGATE or not 0<=total['received']<=total['gross'] or not 0<=overdue['received']<=overdue['gross']<=total['gross']:raise Reject('aggregate_limit',409)
         return {**profile_flags(org),'total':total['gross'],'paid':total['received'],'due':total['gross']-total['received'],'overdue':overdue['gross']-overdue['received'],'overdue_count':late.count(),'drafts_count':drafts_base(org,month).count(),'rows':[row(i) for i in q.order_by('-date','-number','id')[:3]]}
-    return snapshot_response(request,org_id,read)
+    return snapshot_response(request,org_id,read,fresh_issue=("register" in request.GET and bool(request.headers.get("X-Mini-Issue-Key"))))

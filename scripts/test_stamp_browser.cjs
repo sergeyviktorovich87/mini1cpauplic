@@ -32,17 +32,25 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
   const body=r.request().postDataJSON().invoice;assert.equal(body.number,number);assert.deepEqual(body.print_assets,expected);
   await ready("Счета")
  }
- async function draft(number,expected){
+ async function draft(number,expected,direct=false){
   await b("Новый счёт").click();await ready("Новый счёт");
   const buyer=p.locator('select[name="party"]');assert.ok(await buyer.isVisible());await buyer.selectOption({label:"Покупатель"});
   await p.getByLabel("Номер (пусто — автоматически)",{exact:true}).fill(String(number));
-  await b("Добавить").click();const line=p.getByRole("dialog",{name:"Новая позиция"});await line.waitFor();await line.getByLabel("Позиция",{exact:true}).fill("Товар");await line.getByLabel("Цена, ₽",{exact:true}).fill("3950");await b("Готово",line).click();await line.waitFor({state:"detached"});
+  await b("Добавить позицию").click();const line=p.getByRole("dialog",{name:"Новая позиция"});await line.waitFor();await line.getByLabel("Позиция",{exact:true}).fill("Товар");await line.getByLabel("Цена, ₽",{exact:true}).fill("3950");await b("Готово",line).click();await line.waitFor({state:"detached"});
   const x=await openTerms(),before=posts.length;
   assert.deepEqual(await mark(x),{checked:false,mixed:false,disabled:false,valid:true});
   if(Object.keys(expected).length)await x.click();
   assert.equal((await mark(x)).checked,Object.keys(expected).length>0);
   assert.equal(posts.length,before,"Checkbox must not auto-save");
   if(number===3)for(const width of [320,390,720]){await p.setViewportSize({width,height:780});await layout();if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/stamp-invoice-"+(process.env.MINI_BROWSER||"chromium")+"-"+width+".png"})}
+  if(direct){
+   const res=response("/invoices");await b("Выставить счёт").click();const r=await res;
+   assert.equal(r.status(),201,(await r.text()).slice(0,200));
+   const body=r.request().postDataJSON();assert.equal(body.number,number);assert.deepEqual(body.print_assets,expected);
+   assert.equal(posts.length,before,"Direct invoice must not save a draft");
+   await ready("Счета");
+   return readPdf(number,Object.keys(expected).length>0)
+  }
   await save(expected,number)
  }
  async function openDraft(number){const target=b("Открыть черновик № "+number);if(!await target.isVisible()){await b("Черновики",p.locator(".work-invoice-tabs")).click();await ready("Счета")}await target.click();await ready("Черновик")}
@@ -69,26 +77,27 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
  await ready("Реквизиты");await open();await p.getByText("Подпись · сохранено",{exact:true}).waitFor();await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Счета");
  await openDraft(5);let legacy=await openTerms();
  assert.deepEqual(await mark(legacy),{checked:true,mixed:true,disabled:false,valid:true});
- await p.getByLabel("Комментарий",{exact:true}).fill("Тест: не изменять ранее выбранные изображения");
+ if(!await p.locator(".jr-note").evaluate(n=>n.open))await p.locator(".jr-note summary").click();await p.getByLabel("Комментарий",{exact:true}).fill("Тест: не изменять ранее выбранные изображения");
  await save({stamp},5);const pdf5=await issue(5,true);
  await openDraft(7);legacy=await openTerms();assert.equal((await mark(legacy)).mixed,true);
  let beforeToggle=posts.length;await legacy.click();assert.deepEqual(await mark(legacy),{checked:false,mixed:false,disabled:false,valid:true});await legacy.click();assert.deepEqual(await mark(legacy),{checked:true,mixed:false,disabled:false,valid:true});assert.equal(posts.length,beforeToggle);
  await save({stamp,signature},7);await issue(7,true);
  await draft(3,{stamp,signature});const pdf3=await issue(3,true);
+ const pdf8=await draft(8,{stamp,signature},true);
  await draft(4,{stamp,signature});
  await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");await open();
  p.once("dialog",d=>d.accept());const removed=response("/print-assets");await b("Убрать: Печать").click();assert.equal((await removed).status(),201);await ready("Реквизиты");await open();await p.getByText("Печать · не задано",{exact:true}).waitFor();
  await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Счета");await openDraft(4);
  const rejected=response("/drafts/issue");await b("Выставить сохранённый черновик").click();assert.equal((await rejected).status(),409);await ready("Черновик");
  const stale=await openTerms();assert.deepEqual(await mark(stale),{checked:true,mixed:true,disabled:false,valid:true});assert.match(await p.locator(".invoice-print-hint").innerText(),/устаревшие/);
- await p.getByLabel("Комментарий",{exact:true}).fill("Тест: устаревшие изображения не меняются сами");
+ if(!await p.locator(".jr-note").evaluate(n=>n.open))await p.locator(".jr-note summary").click();await p.getByLabel("Комментарий",{exact:true}).fill("Тест: устаревшие изображения не меняются сами");
  const staleSave=response("/drafts");await b("Сохранить черновик").click();const staleRes=await staleSave;assert.equal(staleRes.status(),409);assert.deepEqual(staleRes.request().postDataJSON().invoice.print_assets,{stamp,signature});await ready("Черновик");
  beforeToggle=posts.length;await stale.click();assert.deepEqual(await mark(stale),{checked:false,mixed:false,disabled:false,valid:true});assert.equal(posts.length,beforeToggle);
  await save({},4);await issue(4,false);
  // Only the still-configured signature may be selected on a fresh invoice.
  await draft(6,{signature});await issue(6,true);
  // Synthetic fixture enables ReportLab invariant mode for exact byte comparison.
- assert.deepEqual(await readPdf(1,false),pdf1);assert.deepEqual(await readPdf(2,true),pdf2);assert.deepEqual(await readPdf(3,true),pdf3);assert.deepEqual(await readPdf(5,true),pdf5);
+ assert.deepEqual(await readPdf(1,false),pdf1);assert.deepEqual(await readPdf(2,true),pdf2);assert.deepEqual(await readPdf(3,true),pdf3);assert.deepEqual(await readPdf(5,true),pdf5);assert.deepEqual(await readPdf(8,true),pdf8);
  // Explicit cookie cleanup only in this isolated browser context.
  await ctx.clearCookies();await p.setViewportSize({width:390,height:780});await login("editor","test-demo-password-E4");await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");assert.equal(await p.locator(".print-images-panel").count(),0);
  await ctx.clearCookies();await login("viewer","test-demo-password-V3");assert.equal(await b("Новый счёт").count(),0);await nav("Настройки");await ready("Настройки");await b("Реквизиты организации").click();await ready("Реквизиты");assert.equal(await p.locator(".print-images-panel").count(),0);

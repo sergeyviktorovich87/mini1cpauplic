@@ -3,7 +3,7 @@ from pathlib import Path
 from django.http import FileResponse, Http404
 from django.views.decorators.http import require_GET
 ROOT=Path(__file__).resolve().parent.parent/"web"
-ASSETS={"":"index.html","app.css":"app.css","server-ui.css":"server-ui.css","server-ui.js":"server-ui.js","realization-ui.js":"realization-ui.js","realization-ui.css":"realization-ui.css","brand.svg":"brand.svg","login-brand.svg":"login-brand.svg","login-landscape.svg":"login-landscape.svg","login-waterfront.webp":"login-waterfront.webp","manifest.webmanifest":"manifest.webmanifest","sw.js":"sw.js","icon-180.png":"icon-180.png","icon-192.png":"icon-192.png","icon-512.png":"icon-512.png","vendor/400Regular.woff":"vendor/400Regular.woff","vendor/700Bold.woff":"vendor/700Bold.woff"}
+ASSETS={"journal.js":"journal.js","journal.css":"journal.css","":"index.html","app.css":"app.css","server-ui.css":"server-ui.css","server-ui.js":"server-ui.js","realization-ui.js":"realization-ui.js","realization-ui.css":"realization-ui.css","brand.svg":"brand.svg","login-brand.svg":"login-brand.svg","login-landscape.svg":"login-landscape.svg","login-waterfront.webp":"login-waterfront.webp","manifest.webmanifest":"manifest.webmanifest","sw.js":"sw.js","icon-180.png":"icon-180.png","icon-192.png":"icon-192.png","icon-512.png":"icon-512.png","vendor/400Regular.woff":"vendor/400Regular.woff","vendor/700Bold.woff":"vendor/700Bold.woff"}
 MIME={".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"application/javascript; charset=utf-8",".webmanifest":"application/manifest+json",".svg":"image/svg+xml",".png":"image/png",".webp":"image/webp",".woff":"font/woff"}
 @require_GET
 def shell(request,asset=""):

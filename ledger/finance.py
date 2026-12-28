@@ -136,6 +136,17 @@ def void_invoice(org,data):
     i.status="void";i.save(update_fields=["status"])
     return {"id":str(i.id),"status":"void"}
 
+def fresh_issue_actor(request):
+    """Re-read DB session and actor while the IMMEDIATE write/read lock is held."""
+    from .counterparty_lookup import fresh_session
+    from .lookup_common import LookupError
+    try: fresh_session(request)
+    except LookupError as e: raise Reject(e.code,e.status) from None
+    # Keep existing API compatibility for clients without the optional header.
+    # If supplied, it must agree with the freshly verified session identity.
+    actor=request.headers.get("X-Mini-Actor")
+    if actor is not None and actor!=str(request.user.pk):raise Reject("account_changed",401)
+
 def mutation(request,org_id,route,keys,action,roles=("owner","editor"),optional=()):
     if not request.user.is_authenticated:return reply({"error":"authentication_required"},401)
     try:
@@ -148,6 +159,7 @@ def mutation(request,org_id,route,keys,action,roles=("owner","editor"),optional=
     except (ValueError,TypeError,KeyError,UnicodeError):return reply({"error":"invalid_input"},400)
     try:
         with transaction.atomic():
+            if route in ("invoice","issue"):fresh_issue_actor(request)
             org=member(request,org_id)
             if not org:return reply({"error":"not_found"},404)
             if not access(request.user,org,roles):return reply({"error":"forbidden"},403)

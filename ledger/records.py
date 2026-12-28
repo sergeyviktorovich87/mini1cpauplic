@@ -95,10 +95,13 @@ def read_snapshot(org,party):
     b=dict(b,name=party.name)
     return seller(profile.data,profile.demo),buyer(b,profile.demo),profile.demo
 
-def snapshot_response(request,org_id,fn):
+def snapshot_response(request,org_id,fn,*,fresh_issue=False):
     if not request.user.is_authenticated:return reply({"error":"authentication_required"},401)
     try:
         with transaction.atomic():
+            if fresh_issue:
+                from .finance import fresh_issue_actor
+                fresh_issue_actor(request)
             org=member(request,org_id)
             if not org:return reply({"error":"not_found"},404)
             return reply(dict(fn(org),revision=org.revision))

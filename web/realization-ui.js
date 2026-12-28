@@ -2,17 +2,18 @@
 // Separate realization view, integrated via tab=realizations and shared guarded API operations.
 const realLabels={act:"Акт",upd2:"УПД"};
 const realType=d=>d.kind==="act"?"Услуги":d.lines.some(l=>l.kind==="service")?"Товары / услуги":"Товары";
-function realScope(){return {actor:user?.actor,appearanceScope:user?.appearance_scope,id:org?.id,role:org?.role,revision:snapshot?.revision}}
-function realCurrent(s){return !!s.actor&&user?.actor===s.actor&&user?.appearance_scope===s.appearanceScope&&org?.id===s.id&&org?.role===s.role&&snapshot?.revision===s.revision&&org?.revision===s.revision&&tab==="realizations"&&!document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate}
+function realScope(){return {tab,actor:user?.actor,appearanceScope:user?.appearance_scope,id:org?.id,role:org?.role,revision:snapshot?.revision}}
+function currentDocumentScope(s){return !!s.actor&&user?.actor===s.actor&&user?.appearance_scope===s.appearanceScope&&org?.id===s.id&&org?.role===s.role&&snapshot?.revision===s.revision&&org?.revision===s.revision&&s.tab===tab&&!document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate}
+function realCurrent(s){return (tab==="realizations"||tab==="home")&&currentDocumentScope(s)}
 function realHide(){snapshot=null;closeDialogs();resetEditor();shellKey="";app.replaceChildren(panel(text("Доступ или данные изменились. Обновите список."),button("Обновить список",()=>run(load)),button("Выбрать организацию",()=>run(async()=>{if(await session())chooseOrg()}))))}
-async function realFetch(s,path){
- if(!realCurrent(s))return null;
+function realFetch(s,path){return readDocumentData(s,path,realCurrent)}
+async function readDocumentData(s,path,current){
+ if(!current(s))return null;
  let result;
  try{result=await api("orgs/"+s.id+"/"+path,"GET",null,null,s.actor)}
- catch(e){if([403,404].includes(e.status)){realHide()}throw e}
- if(document.hidden||app.hidden||foregroundCheck||foregroundGate)return null;
- if(!await session())return null;
- if(!realCurrent(s)||result.revision!==s.revision){if(!document.hidden&&!foregroundCheck&&!foregroundGate)realHide();return null}
+ catch(e){if(current(s)&&[403,404].includes(e.status)){realHide()}throw e}
+ if(!current(s)||!await session())return null;
+ if(!current(s)||result.revision!==s.revision){if(!document.hidden&&!foregroundCheck&&!foregroundGate)realHide();return null}
  return result
 }
 async function realWrite(s,path,data){
@@ -49,7 +50,7 @@ function realDiscard(r,scope){
 async function realFromInvoice(id){
  if(!navigationAllowed()||!canWrite()||orgProfileReady!==true)return;
  const origin=realScope();
- await goto("realizations");
+ if(tab!=="home")await goto("realizations");
  const s=realScope();
  if(!navigationAllowed()||!realCurrent(s)||!canWrite()||orgProfileReady!==true||s.actor!==origin.actor||s.appearanceScope!==origin.appearanceScope||s.id!==origin.id||s.role!==origin.role)return;
  let launch=null,existingChoices=null;
