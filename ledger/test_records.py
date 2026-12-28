@@ -23,6 +23,54 @@ class Records(TestCase):
         return {"name":"Service","unit":"pc","price":12200,"code":"CODE","kind":"service"}|changes
     def inv(self,**changes):
         return {"party":str(self.pa.id),"number":1,"date":"2026-12-22","due":"2026-12-29","vat":"22","contract":"Demo","lines":[{"name":"Service","unit":"pc","qty":1000,"price":12200}]}|changes
+    def test_journal_direct_issue_retry_and_receipt(self):
+        payload = self.inv(number=None, expected_revision=0)
+        key = uuid4()
+        first = self.post('/invoices', payload, key)
+        self.assertEqual(first.status_code, 201, first.content)
+        replay = self.post('/invoices', payload, key)
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(first.json(), replay.json())
+        self.assertEqual(self.post('/invoices', payload | {'contract': 'Other'}, key).status_code, 409)
+        self.assertEqual(Invoice.objects.count(), 1)
+        self.assertFalse(InvoiceDraft.objects.exists())
+        self.assertFalse(Movement.objects.exists())
+
+        def register():
+            return self.c.get(self.base+'/summary', {'register': 'invoices', 'q': 'unrelated'},
+                              secure=True, HTTP_X_MINI_ISSUE_KEY=str(key)).json()
+        self.assertEqual(register()['receipt']['id'], first.json()['id'])
+        Membership.objects.create(user=self.b, organization=self.oa, role='viewer')
+        self.c.force_login(self.b)
+        self.assertNotIn('receipt', register())
+
+    def test_edited_draft_issue_is_atomic_and_replayable(self):
+        from unittest.mock import patch
+        from .finance import Reject
+        draft = self.post('/drafts', dict(expected_revision=0, draft=None, invoice=self.inv())).json()['id']
+        data = dict(expected_revision=1, draft=draft, invoice=self.inv(number=2, note='Обновлено'))
+        key = uuid4()
+        with patch('ledger.drafts.create_invoice', side_effect=Reject('duplicate_number', 409)):
+            self.assertEqual(self.post('/drafts/issue', data, key).status_code, 409)
+        self.assertEqual(InvoiceDraft.objects.get(pk=draft).data['number'], 1)
+        self.assertFalse(Invoice.objects.exists())
+        first = self.post('/drafts/issue', data, key)
+        self.assertEqual(first.status_code, 201, first.content)
+        self.assertEqual(self.post('/drafts/issue', data, key).json(), first.json())
+        self.assertEqual(self.post('/drafts/issue', data | {'expected_revision': 2}).status_code, 409)
+        invoice = Invoice.objects.get()
+        self.assertEqual((invoice.number, invoice.memo.note), (2, 'Обновлено'))
+        self.assertEqual(InvoiceDraft.objects.get(pk=draft).issued_invoice_id, invoice.pk)
+        self.assertFalse(Movement.objects.exists())
+
+    def test_edited_draft_issue_enforces_existing_scope(self):
+        draft = self.post('/drafts', dict(expected_revision=0, draft=None, invoice=self.inv())).json()['id']
+        data = dict(expected_revision=1, draft=draft, invoice=self.inv(party=str(self.pb.pk)))
+        self.assertEqual(self.post('/drafts/issue', data).status_code, 404)
+        Membership.objects.filter(organization=self.oa, user=self.a).update(role='viewer')
+        self.assertEqual(self.post('/drafts/issue', data | {'invoice': self.inv()}).status_code, 403)
+        self.assertFalse(Invoice.objects.exists())
+
     def test_profile_and_immutable_snapshot(self):
         self.assertEqual(self.post("/profile",{"expected_revision":0,"profile":self.profile(name="Old seller"),"demo":True}).status_code,201)
         self.assertEqual(self.post("/buyers",{"expected_revision":1,"party":str(self.pa.id),"details":self.buyer(name="Old buyer")}).status_code,201)

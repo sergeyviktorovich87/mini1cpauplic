@@ -72,6 +72,9 @@ def drafts_read(request,org):
 @require_GET
 def summary(request,org_id):
     def read(org):
+        if 'register' in request.GET:
+            from .register import documents
+            return documents(request, org)
         month=month_param(request,True)
         q=enriched(invoices_base(org,month).exclude(status='void'))
         total=q.aggregate(gross=Sum('total',default=0),received=Sum('paid',default=0))

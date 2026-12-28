@@ -31,6 +31,27 @@ class DashboardTests(TestCase):
         self.base=f'/api/v1/orgs/{self.oa.id}/';self.other=f'/api/v1/orgs/{self.ob.id}/'
     def get(self,path,params=None):
         r=self.c.get(self.base+path,params or {},secure=True);self.assertEqual(r.status_code,200,r.content);return r.json()
+    def test_journal_filters_pagination_and_scope(self):
+        params = {'register': 'invoices', 'party': str(self.pa.id)}
+        result = self.get('summary', params)
+        self.assertEqual((result['count'], result['missing_count'], result['drafts_count']), (126, 125, 105))
+        self.assertEqual((len(result['rows']), result['rows'][0]['number']), (50, 15))
+        self.assertEqual(len(self.get('summary', params | {'page': 3})['rows']), 26)
+        january = params | {'from': '2026-01-01', 'to': '2026-01-31', 'q': 'севЕРНая ёлка'}
+        self.assertEqual(self.get('summary', january)['count'], 5)
+        self.assertEqual(self.get('summary', january | {'missing': 1})['count'], 4)
+        for q in ['22,22 ₽', '22.22', '№ 15']:
+            rows = self.get('summary', params | {'q': q})['rows']
+            self.assertEqual([r['number'] for r in rows], [15])
+        self.assertEqual(self.get('summary', params | {'q': '9 999,99 ₽'})['count'], 0)
+        self.assertEqual(self.c.get(self.base+'summary', params | {'party': str(self.pb.id)}, secure=True).status_code, 404)
+        self.assertEqual(self.c.get(self.other+'summary', params, secure=True).status_code, 404)
+        self.assertEqual(Client().get(self.base+'summary', params, secure=True).status_code, 401)
+        for bad in [{'register': 'unknown'}, {'from': '2026-02-01', 'to': '2026-01-01'},
+                    {'missing': 'yes'}, {'register': 'act', 'missing': 1}, {'page': -1}]:
+            self.assertEqual(self.c.get(self.base+'summary', params | bad, secure=True).status_code, 400)
+        self.assertFalse(Operation.objects.exists())
+
     @patch('ledger.dashboard.timezone.localdate',return_value=date(2026,1,20))
     def test_summary_exact_no_writes(self,_):
         rev=self.oa.revision;n=Operation.objects.count();d=self.get('summary',{'month':'2026-01'})

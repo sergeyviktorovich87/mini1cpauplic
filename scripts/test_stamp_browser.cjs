@@ -23,7 +23,7 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
  await open();await p.getByText("Подпись · сохранено",{exact:true}).waitFor();await back("К настройкам");await ready("Настройки");await back("К работе");await ready("Главная");
  const fs=require("node:fs/promises");
  const selections=()=>({stamp:p.getByRole("combobox",{name:"Печать",exact:true}),signature:p.getByRole("combobox",{name:"Подпись",exact:true})});
- const openTerms=async()=>{await p.getByRole("heading",{name:"Условия оплаты",exact:true}).waitFor();const x=selections();assert.ok(await x.stamp.isVisible()&&await x.signature.isVisible());return x};
+ const openTerms=async()=>{await p.getByRole("heading",{name:"Условия оплаты",exact:true}).waitFor();if(!await p.locator(".jr-stamps").evaluate(n=>n.open))await p.locator(".jr-stamps summary").click();const x=selections();assert.ok(await x.stamp.isVisible()&&await x.signature.isVisible());return x};
  const response=path=>p.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname.endsWith(path));
  async function save(expected,number){
   const res=response("/drafts");await b("Сохранить черновик").click();const r=await res;
@@ -35,7 +35,7 @@ const engine=process.env.MINI_BROWSER==="webkit"?webkit:chromium,options={headle
   await b("Новый счёт").click();await ready("Новый счёт");
   const buyer=p.locator('select[name="party"]');assert.ok(await buyer.isVisible());await buyer.selectOption({label:"Покупатель"});
   await p.getByLabel("Номер (пусто — автоматически)",{exact:true}).fill(String(number));
-  await b("Добавить").click();const line=p.getByRole("dialog",{name:"Новая позиция"});await line.waitFor();await line.getByLabel("Позиция",{exact:true}).fill("Товар");await line.getByLabel("Цена, ₽",{exact:true}).fill("3950");await b("Готово",line).click();await line.waitFor({state:"detached"});
+  await b("Добавить позицию").click();const line=p.getByRole("dialog",{name:"Новая позиция"});await line.waitFor();await line.getByLabel("Позиция",{exact:true}).fill("Товар");await line.getByLabel("Цена, ₽",{exact:true}).fill("3950");await b("Готово",line).click();await line.waitFor({state:"detached"});
   const x=await openTerms();
   for(const [kind,select] of Object.entries(x)){
    assert.equal(await select.inputValue(),"");

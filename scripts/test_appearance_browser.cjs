@@ -18,10 +18,11 @@ if(engine===chromium)options.args=['--no-sandbox'];
  const dashboardLayout=async(expectedBuiltIn,label)=>{
   for(const [width,height] of [[320,780],[390,844],[720,900],[1440,900]]){
    await p.setViewportSize({width,height});await noOverflow();
-   assert.equal(await p.locator('.work-metric').count(),4);
-   assert.ok(await p.getByText('За выбранный месяц',{exact:true}).isVisible());
+   assert.equal(await p.locator('.work-metric').count(),0);
    assert.equal(await p.locator('.work-panorama').count(),0);
-   const metrics=await p.locator('.work-metrics').evaluate(e=>{const r=[...e.children].map(c=>c.getBoundingClientRect());return {twoColumns:Math.abs(r[0].top-r[1].top)<2&&r[1].left>r[0].left&&r[2].top>r[0].top,overflow:e.scrollWidth>e.clientWidth+1}});assert.ok(metrics.twoColumns&&!metrics.overflow,JSON.stringify(metrics));
+   assert.ok(await p.locator('.jr-filters').isVisible()&&await p.locator('.jr-tabs').isVisible());
+   const grid=await p.locator('.jr-filters').evaluate(e=>{const r=[...e.children].map(c=>c.getBoundingClientRect());return {twoColumns:Math.abs(r[1].top-r[2].top)<2&&r[2].left>=r[1].right,overflow:e.scrollWidth>e.clientWidth+1}});
+   assert.ok(grid.twoColumns&&!grid.overflow,JSON.stringify(grid));
    assert.equal(await p.evaluate(()=>{const s=getComputedStyle(document.body,'::before');return s.display!=='none'&&s.backgroundImage.includes('login-waterfront.webp')}),expectedBuiltIn);
    const action=p.locator('.mini-header .mini-page-action');if(await action.count())assert.equal(await action.evaluate(e=>getComputedStyle(e).position),'static');
    if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+'/dashboard-'+label+'-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'.png'});

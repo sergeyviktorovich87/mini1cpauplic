@@ -21,13 +21,26 @@ module.exports=async function headerOverlapCheck(p,nav,guard){
     const action=p.getByRole("button",{name:"Новый счёт",exact:true});
     assert.equal(await action.count(),1,"duplicate primary action");
     const geometry=await p.evaluate(()=>{
-     const bar=document.querySelector(".mini-mobilebar"),head=document.querySelector("main .mini-header"),action=head.querySelector(".mini-page-action button"),main=document.querySelector("main");
+     const bar=document.querySelector(".mini-mobilebar"),head=document.querySelector("main .mini-header"),action=(bar.offsetHeight&&bar.classList.contains("jr-bar")?bar:head).querySelector(".mini-page-action button"),main=document.querySelector("main");
      const spacer=document.createElement("div");spacer.id="test-header-scroll-space";spacer.setAttribute("aria-hidden","true");spacer.style.height="1200px";spacer.style.pointerEvents="none";main.append(spacer);
      const rect=n=>n.getBoundingClientRect().toJSON();
-     return {bar:rect(bar),head:rect(head),title:rect(head.querySelector("h1")),description:rect(head.querySelector("p")),action:rect(action)}
+     return {bar:rect(bar),head:rect(head),title:rect(head.querySelector("h1")),description:rect(head.querySelector("p")||head),action:rect(action)}
     });
     try{
-     if(width<=760){
+     if(width<=760&&section==="Главная"){
+      // The register action now lives inside the sticky bar. It must remain
+      // reachable as rows scroll behind it, including with larger text.
+      assert.ok(geometry.bar.height>0&&geometry.action.top>=geometry.bar.top&&geometry.action.bottom<=geometry.bar.bottom,JSON.stringify(geometry));
+      await p.evaluate(()=>window.scrollTo(0,400));await action.focus();
+      const sticky=await action.evaluate(b=>{
+       const bar=b.closest(".mini-mobilebar"),h=bar.getBoundingClientRect(),r=b.getBoundingClientRect();
+       return {top:h.top,height:h.height,focus:document.activeElement===b,hit:b.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2)),
+        gap:r.left-bar.querySelector(".jr-org").getBoundingClientRect().right,background:getComputedStyle(bar).backgroundColor,
+        padding:parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)}
+      });
+      assert.ok(Math.abs(sticky.top)<=1&&sticky.focus&&sticky.hit&&sticky.gap>=0&&sticky.padding>=sticky.height+8,JSON.stringify(sticky));
+      assert.ok(!/^rgba\(/.test(sticky.background)||/[, ]1\)$/.test(sticky.background),JSON.stringify(sticky));
+     }else if(width<=760){
       assert.ok(geometry.bar.height>0,JSON.stringify(geometry));
       assert.ok(geometry.title.top>=geometry.bar.bottom-1&&geometry.description.top>=geometry.bar.bottom-1&&geometry.action.top>=geometry.bar.bottom-1,JSON.stringify(geometry));
       // Scroll until header action physically overlaps the sticky chrome.

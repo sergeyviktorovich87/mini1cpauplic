@@ -23,6 +23,32 @@ class Realizations(TestCase):
     r=self.post("/realizations",dict(expected_revision=self.rev(),draft=None,document=self.doc(**changes)))
     self.assertEqual(r.status_code,201,r.content);return r.json()["id"]
  def prepare(self,i,key=None,rev=None):return self.post("/realizations/prepare",dict(expected_revision=self.rev() if rev is None else rev,draft=i),key)
+ def test_journal_explicit_links_survive_period_filter(self):
+    invoice = self.post('/invoices', dict(expected_revision=0, party=str(self.pa.pk), number=1,
+        date='2026-11-21', due='2026-12-29', vat='none', contract='Договор 1',
+        lines=[dict(name='Монтаж', unit='усл', qty=230, price=395000)])).json()['id']
+
+    def journal(kind, **filters):
+        r = self.c.get(self.base+'/summary', dict(register=kind, **filters), secure=True)
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    unrelated = self.make()
+    self.assertEqual(self.prepare(unrelated).status_code, 201)
+    self.assertEqual(journal('invoices')['rows'][0]['links'], [])
+    act = self.make(invoice=invoice)
+    bill = journal('invoices', to='2026-11-30', missing=1)['rows'][0]
+    self.assertEqual((bill['title'], bill['links'][0]['id'], bill['links'][0]['status']), ('Монтаж', act, 'draft'))
+    self.assertEqual(self.prepare(act).status_code, 201)
+    self.assertEqual(journal('invoices', missing=1)['count'], 0)
+    self.assertEqual(journal('invoices', to='2026-11-30')['rows'][0]['links'][0]['status'], 'prepared')
+    acts = journal('act', q='908,50 ₽', party=str(self.pa.pk))
+    self.assertEqual(acts['count'], 2)
+    self.assertEqual(next(r for r in acts['rows'] if r['id']==act)['invoice']['id'], invoice)
+    self.assertIsNone(next(r for r in acts['rows'] if r['id']==unrelated)['invoice'])
+    self.assertEqual(journal('upd2')['count'], 0)
+    self.assertFalse(Movement.objects.exists())
+
  def test_edit_finalize_replay_pdf(self):
     i=self.make()
     r=self.post("/realizations",dict(expected_revision=self.rev(),draft=i,document=self.doc(number=9)))

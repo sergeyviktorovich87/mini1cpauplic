@@ -28,7 +28,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
  await nav("Счета");await title("Счета");await button("Новый счёт").click();await title("Новый счёт");
  const posts=[];p.on("request",r=>{if(r.method()==="POST")posts.push(r.url())});
  const first=p.locator(".invoice-line").first(),bulk=p.getByRole("dialog",{name:"Подбор номенклатуры"});
- await button("Подбор").click();await bulk.locator(".bulk-catalog-row").filter({hasText:item}).waitFor();
+ await button("Из номенклатуры").click();await bulk.locator(".bulk-catalog-row").filter({hasText:item}).waitFor();
  assert.equal(await bulk.getByText(archived,{exact:true}).count(),0);
  const splitter=bulk.getByRole("separator",{name:"Высота списка номенклатуры"});
  await splitter.focus();await splitter.press("ArrowUp");assert.equal(await splitter.getAttribute("aria-valuenow"),"65");await splitter.press("ArrowDown");assert.equal(await splitter.getAttribute("aria-valuenow"),"70");
@@ -68,7 +68,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
  // Actual same-document popstate through the opened position and bulk dialogs.
  await openPosition(item);await nativeBack();await position.waitFor({state:"detached"});assert.ok(await bulk.isVisible());
  await nativeBack();await bulk.waitFor({state:"detached"});await title("Новый счёт");assert.equal(posts.length,0);
- await button("Подбор").click();await bulk.locator(".bulk-catalog-row").filter({hasText:item}).waitFor();await search.fill("мОн-123");await row.waitFor();
+ await button("Из номенклатуры").click();await bulk.locator(".bulk-catalog-row").filter({hasText:item}).waitFor();await search.fill("мОн-123");await row.waitFor();
  async function selectPosition(name,q,price=null){const d=await openPosition(name);await d.getByRole("textbox",{name:"Количество "+name,exact:true}).fill(q);if(price!==null)await d.getByRole("textbox",{name:"Цена "+name,exact:true}).fill(price);await button("Добавить",d).click();await d.waitFor({state:"detached"})}
  await selectPosition(item,"3","1200,50");
  if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/bulk-"+(process.env.MINI_BROWSER||"chromium")+".png"});
@@ -80,7 +80,7 @@ if(engine===chromium)options.args=["--no-sandbox"];
  assert.match(await first.locator(".line-amount").innerText(),/3[\s\u00a0]601,5/);
  assert.equal(posts.length,0);
  // Fractional selection through the real keyboard/input with exact per-row totals.
- await button("Подбор").click();const kgRow=bulk.locator(".bulk-catalog-row").filter({hasText:kg});await kgRow.waitFor();
+ await button("Из номенклатуры").click();const kgRow=bulk.locator(".bulk-catalog-row").filter({hasText:kg});await kgRow.waitFor();
  const apply=bulk.getByRole("button",{name:"Перенести в счёт",exact:true});
  const sum=bulk.locator(".bulk-catalog-total .mini-amount");
  await openPosition(kg);

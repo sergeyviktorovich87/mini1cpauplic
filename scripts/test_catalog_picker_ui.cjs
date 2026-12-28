@@ -55,9 +55,9 @@ const rows=()=>walk(ev("seenDialog"),n=>n.className?.includes("catalog-picker-ro
  assert.equal(actualLine.querySelector("[name='name0']").value,item.name);
  assert.equal(actualLine.querySelector("[name='qty0']").value,"3");
  assert.match(actualLine.querySelector(".line-amount").textContent,/3[\s\u00a0]703,68/);
- assert.equal(issue["aria-disabled"],"true");assert.equal(save["aria-disabled"],"false");assert.equal(ev("activeDirty()"),true);
+ assert.equal(issue["aria-disabled"],"false");assert.equal(save["aria-disabled"],"false");assert.equal(ev("activeDirty()"),true);
  const second={...item,id:"y",name:"Наладка",price:25000,kind:"service"};
- const bulkButton=walk(app,n=>n.tagName==="button"&&n.children.includes("Подбор"))[0];
+ const bulkButton=walk(app,n=>n.tagName==="button"&&n.children.includes("Из номенклатуры"))[0];
  responses.push(response([item,second]),session());bulkButton.click();await finish();
  const bulk=ev("seenDialog"),plus=(name,b=bulk)=>walk(b,n=>n["aria-label"]==="Добавить "+name)[0];
  const getButton=(d,label)=>walk(d,n=>n.tagName==="button"&&n.children.includes(label))[0];

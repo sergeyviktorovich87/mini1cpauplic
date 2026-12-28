@@ -17,7 +17,11 @@ let user=null,org=null,tab="home",page=1,snapshot=null,busy=false,pending=null;
 const alert=(s)=>{notice.textContent=s};
 class ApiError extends Error{constructor(status,error){super(error);this.status=status;this.code=error}}
 async function api(path,method="GET",body=null,key=null,actor=user?.actor,timeoutMs=15000){
- const headers={Accept:"application/json"};if(actor)headers["X-Mini-Actor"]=actor;
+ const headers={Accept:"application/json"};
+ if(method==="GET"&&org&&path.startsWith(base()+"summary?")&&typeof readIssueKey==="function"){
+  const token=readIssueKey();if(token)headers["X-Mini-Issue-Key"]=token
+ }
+ if(actor)headers["X-Mini-Actor"]=actor;
  if(method==="POST"){headers["Content-Type"]="application/json";headers["X-CSRFToken"]=csrf();if(key)headers["Idempotency-Key"]=key}
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
  try {
@@ -28,7 +32,7 @@ async function api(path,method="GET",body=null,key=null,actor=user?.actor,timeou
 }
 const base=()=> "orgs/"+org.id+"/";
 const canWrite=()=>org&&["owner","editor"].includes(org.role);
-function clear(){apHide();removeGate();workspaceId=null;workspaceView=false;workspaceChooserStatus="";settingsMode=null;settingsOrigin=null;settingsReturnTab="home";user=null;org=null;snapshot=null;pending=null;resetEditor();orgDemo=null;orgProfileReady=null;shellKey="";drawerNode=null;app.hidden=false;app.replaceChildren();observeMobilebar(null)}
+function clear(){if(typeof journalFilters!=="undefined")journalFilters=null;apHide();removeGate();workspaceId=null;workspaceView=false;workspaceChooserStatus="";settingsMode=null;settingsOrigin=null;settingsReturnTab="home";user=null;org=null;snapshot=null;pending=null;resetEditor();orgDemo=null;orgProfileReady=null;shellKey="";drawerNode=null;app.hidden=false;app.replaceChildren();observeMobilebar(null)}
 async function session(){let s;try{s=await api("session","GET",null,null,null)}catch(e){apHide();throw e}if(!s.authenticated){const uncertain=!!pending;clear();login();if(uncertain)alert("Сессия истекла. После входа проверьте предыдущую операцию.");return false}if(user&&(s.actor!==user.actor||s.appearance_scope!==user.appearance_scope)){const uncertain=!!pending;clear();login();alert(uncertain?"Аккаунт изменился. После входа проверьте результат предыдущей операции.":"Аккаунт изменился. Войдите снова.");return false}user=s;org=s.organizations.find(x=>x.id===org?.id)||null;syncWorkspace();if(!foregroundCheck&&!document.hidden)apRestore();return true}
 
 // Local appearance preferences. No organization, document or photo ever leaves this browser.
@@ -583,6 +587,7 @@ function login(){
 
 function pick(){return choice("organization",[["","Выберите организацию"],...workspaceOrganizations().map(x=>[x.id,x.name])],org?.id||"")}
 function chooseOrg(status=""){
+ if(typeof journalFilters!=="undefined")journalFilters=null;
  settingsMode=null;settingsOrigin=null;settingsReturnTab="home";workspaceView=false;workspaceChooserStatus=status;resetEditor();shellKey="";orgDemo=null;orgProfileReady=null;syncWorkspace();
  const select=pick();select.addEventListener("change",()=>{if(select.value)changeOrg(select.value,select)});
  const nodes=[el("h1",{id:"org-chooser-heading"},"Выбор организации"),status?el("p",{class:"ws-status",role:"status"},status):null];
@@ -608,7 +613,7 @@ async function signout(actor=user?.actor){
  }
 }
 function disable(v){app.querySelectorAll("button,input,select,textarea").forEach(n=>{if(v){if(!n.disabled){n.dataset.busy="1";n.disabled=true}}else if(n.dataset.busy){n.disabled=false;delete n.dataset.busy}})}
-async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
+async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_due:"Срок оплаты не может быть раньше даты счёта.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
 async function load(){
  snapshot=null;closeDialogs();resetEditor();if(tab==="profile")settingsMode="child";else settingsMode=null;
  const requested={actor:user?.actor,id:org?.id,role:org?.role,tab,month,query,status:statusFilter,page};
@@ -621,7 +626,8 @@ async function load(){
  let p,profile=null;
  try{
   let params=new URLSearchParams({page:String(requested.page)});
-  if(["home","invoices","drafts"].includes(requested.tab))params.set("month",requested.month);
+  if(requested.tab==="home")journalParams(params);
+  if(["invoices","drafts"].includes(requested.tab)&&requested.month)params.set("month",requested.month);
   if(["invoices","drafts"].includes(requested.tab)&&requested.query)params.set("q",requested.query);
   if(requested.tab==="invoices")params.set("status",requested.status);
   if(requested.tab==="realizations")params.set("kind",requested.status);
@@ -641,20 +647,29 @@ async function load(){
  if(requested.tab==="profile"){orgProfileReady=!!p.profile;orgDemo=typeof p.demo==="boolean"?p.demo:null}
  if(profile){orgProfileReady=!!profile.profile;orgDemo=typeof profile.demo==="boolean"?profile.demo:null}
  snapshot=p;org.revision=p.revision;render();window.scrollTo?.(0,0);focusHeading();
+ if(tab==="home"&&p.receipt)presentReceipt(p);
 }
 async function write(path,body,revision=snapshot?.revision){
  if(!canWrite()||pending||!Number.isSafeInteger(revision))throw Error("Обновите данные");
- pending={path:base()+path,key:crypto.randomUUID(),body:{...body,expected_revision:revision},actor:user.actor};
+ const issuing=path==="invoices"||path==="drafts/issue";
+ const retry=issuing&&readIssueKey();
+ pending={path:base()+path,key:retry||crypto.randomUUID(),body:{...body,expected_revision:revision},actor:user.actor,issuing,orgId:org.id};
+ if(issuing)saveIssueKey(pending.key);
  await sendPending()
 }
 async function sendPending(){
  const p=pending;if(!p)return;
- try{await api(p.path,"POST",p.body,p.key,p.actor)}
+ let result;
+ try{
+  result=await api(p.path,"POST",p.body,p.key,p.actor);
+  if(p.issuing&&(!result||result.status!=="issued"||typeof result.id!=="string"||!Number.isSafeInteger(result.revision)))throw new ApiError(200,"invalid_response")
+ }
  catch(e){
   if(e.status===401){clear();login();alert("Сессия завершена. Проверьте результат операции после входа.");return}
   if(e.status>=400&&e.status<500&&e.status!==408&&e.code!=="invalid_response"){
    pending=null;
-   if(p.uncertain){snapshot=null;app.replaceChildren(panel(text("Не удалось подтвердить предыдущую операцию. Проверьте историю перед повторным внесением."),button("Обновить список",()=>run(load))));return}
+   if(p.issuing&&e.code!=="idempotency_conflict"&&e.status!==403)forgetIssue(p.key);
+   if(p.uncertain||p.issuing&&e.code==="idempotency_conflict"){if(p.issuing){tab="home";page=1}snapshot=null;app.replaceChildren(panel(text("Не удалось подтвердить предыдущую операцию. Проверьте историю перед повторным внесением."),button("Обновить список",()=>run(load))));return}
    // Known rejection: no commit. Keep the form and its original revision for a safe retry.
    throw e
   }
@@ -664,15 +679,29 @@ async function sendPending(){
  pending=null;resetEditor();
  if(p.path.endsWith("/drafts")){tab="drafts";page=1;month=p.body.invoice.date.slice(0,7);query="";statusFilter="all"}
  else if(p.path.endsWith("/drafts/discard")){tab="drafts";page=1}
- else if(p.path.endsWith("/drafts/issue")){tab="invoices";page=1;query="";statusFilter="all"}
- else if(p.path.includes("/realizations")){tab="realizations";page=1;query="";statusFilter="all"}
- snapshot=null;try{await load();alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")}catch{app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
+ else if(p.issuing){
+  page=1;query="";statusFilter="all";
+  if(tab==="home"){
+   const f=journalState();f.register="invoices";f.q="";f.missing=false;
+   if(f.party!==p.body.party)f.party="";
+   if(f.from>p.body.date||f.to&&f.to<p.body.date){f.from="";f.to=""}
+  }else{tab="invoices";month=(p.body.invoice?.date||p.body.date||"").slice(0,7)}
+ }
+ else if(p.path.includes("/realizations")){if(tab!=="home")tab="realizations";page=1;query="";statusFilter="all"}
+ snapshot=null;try{
+  await load();
+  if(p.issuing){
+   if(snapshot&&org?.id===p.orgId&&user?.actor===p.actor&&org.revision===result.revision){
+    if(!snapshot.receipt){snapshot.receipt=result;presentReceipt(snapshot)}
+   }else if(!snapshot?.receipt)alert("Счёт выставлен. Проверьте обновлённый список.")
+  }else alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")
+ }catch{if(p.issuing){tab="home";page=1}app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
 }
 function renderPending(){app.replaceChildren(panel(el("h2",{},"Результат операции неизвестен"),text("Ответ сервера потерян. Не создавайте новую операцию. Повтор проверки отправит тот же запрос без дублирования."),button("Повторить тот же запрос",()=>run(sendPending),true),text("Если закрыть приложение, сначала проверьте список операций после нового входа.")))}
 const HEADS={realizations:"Реализация",home:"Главная",invoices:"Счета",drafts:"Счета",buyers:"Контрагенты",catalog:"Номенклатура",profile:"Реквизиты","statement-documents":"Акты сверки"};
 const NAV=[["home","Главная","home"],["invoices","Счета","doc"],["realizations","Реализация","doc"],["statement-documents","Акты сверки","balance"],["buyers","Контрагенты","people"],["catalog","Номенклатура","box"]];
 const ROLE={owner:"Владелец",editor:"Редактор",viewer:"Просмотр"};
-const ICONS={trash:"M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7",eye:"M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",eyeoff:"m3 3 18 18M10.6 6.1 12 6c6.3 0 10 6 10 6a17 17 0 0 1-3.4 3.8M6.1 7.8C3.5 9.5 2 12 2 12s3.7 6 10 6c1 0 2-.1 2.9-.5",fingerprint:"M4.6 8a8 8 0 0 1 14.8 0M3 11v2a19 19 0 0 1 0 3M6 17c0-3.8-1-8 3.5-10a6 6 0 0 1 8.5 5.5c0 3 0 5-1 7.5M9 21c1.3-3.5 1-5.7 1-8a2 2 0 1 1 4 0c0 4 0 6-1 9M6 20l.5-2",gear:"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z",platform:"M3 4h18v16H3zM3 10h18M7 15h4",photo:"M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M15 8h.01",palette:"M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a6 6 0 0 0 0-12M7 10h.01M10 6h.01M15 7h.01",menu:"M4 6h16M4 12h16M4 18h10",back:"m15 5-7 7 7 7",close:"m6 6 12 12M18 6 6 18",right:"m9 6 6 6-6 6",down:"m6 9 6 6 6-6",plus:"M12 4v16M4 12h16",home:"m3 10 9-7 9 7M5 10v11h5v-7h4v7h5V10",doc:"M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h8",draft:"M5 3h14v18H5zM8 8h8M8 12h8M8 16h5",people:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a4 4 0 0 1 0 7M18 15a5 5 0 0 1 4 5v1",box:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",balance:"M3 7h18M12 3v18M7 21h10M6 7l-4 8h8zM18 7l-4 8h8z",bank:"M3 9 12 3l9 6H3ZM5 11v7m5-7v7m5-7v7m5-7v7M3 21h18M3 18h18",shield:"m12 2 8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6zM8 12l3 3 5-6",logout:"M10 3H4v18h6M10 12h12l-5-5m5 5-5 5",dots:"M5 12h.01M12 12h.01M19 12h.01",search:"M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 6 6",filter:"M4 6h16M7 12h10M10 18h4",refresh:"M20 11a8 8 0 1 0-2 6M20 5v6h-6",check:"m5 12 4 4L19 6",calendar:"M4 5h16v16H4zM8 3v4M16 3v4M4 10h16"};
+const ICONS={stamp:"M4 20h16M3 16v-2a2 2 0 0 1 2-2h4V9a4 4 0 1 1 6 0v3h4a2 2 0 0 1 2 2v2Z",comment:"M5 18a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4Z",trash:"M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7",eye:"M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",eyeoff:"m3 3 18 18M10.6 6.1 12 6c6.3 0 10 6 10 6a17 17 0 0 1-3.4 3.8M6.1 7.8C3.5 9.5 2 12 2 12s3.7 6 10 6c1 0 2-.1 2.9-.5",fingerprint:"M4.6 8a8 8 0 0 1 14.8 0M3 11v2a19 19 0 0 1 0 3M6 17c0-3.8-1-8 3.5-10a6 6 0 0 1 8.5 5.5c0 3 0 5-1 7.5M9 21c1.3-3.5 1-5.7 1-8a2 2 0 1 1 4 0c0 4 0 6-1 9M6 20l.5-2",gear:"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z",platform:"M3 4h18v16H3zM3 10h18M7 15h4",photo:"M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M15 8h.01",palette:"M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a6 6 0 0 0 0-12M7 10h.01M10 6h.01M15 7h.01",menu:"M4 6h16M4 12h16M4 18h10",back:"m15 5-7 7 7 7",close:"m6 6 12 12M18 6 6 18",right:"m9 6 6 6-6 6",down:"m6 9 6 6 6-6",plus:"M12 4v16M4 12h16",home:"m3 10 9-7 9 7M5 10v11h5v-7h4v7h5V10",doc:"M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h8",draft:"M5 3h14v18H5zM8 8h8M8 12h8M8 16h5",people:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a4 4 0 0 1 0 7M18 15a5 5 0 0 1 4 5v1",box:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",balance:"M3 7h18M12 3v18M7 21h10M6 7l-4 8h8zM18 7l-4 8h8z",bank:"M3 9 12 3l9 6H3ZM5 11v7m5-7v7m5-7v7m5-7v7M3 21h18M3 18h18",shield:"m12 2 8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6zM8 12l3 3 5-6",logout:"M10 3H4v18h6M10 12h12l-5-5m5 5-5 5",dots:"M5 12h.01M12 12h.01M19 12h.01",search:"M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 6 6",filter:"M4 6h16M7 12h10M10 18h4",refresh:"M20 11a8 8 0 1 0-2 6M20 5v6h-6",check:"m5 12 4 4L19 6",calendar:"M4 5h16v16H4zM8 3v4M16 3v4M4 10h16"};
 function icon(k){
  if(!document.createElementNS)return el("span",{"aria-hidden":"true"},({home:"⌂",plus:"+",back:"‹",right:"›",dots:"…",menu:"☰",close:"×"})[k]||"");
  const s=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");
@@ -685,7 +714,7 @@ const linkButton=(label,fn,k=null)=>el("button",{type:"button",class:"mini-link"
 function displayMoney(n){if(!Number.isSafeInteger(n))return "—";const v=BigInt(n),a=v<0n?-v:v;return (v<0n?"−":"")+new Intl.NumberFormat("ru-RU").format(a/100n)+(a%100n?","+String(a%100n).padStart(2,"0"):"")+" ₽"}
 const shortDate=s=>{const d=String(s||"").split("-");return d.length===3?d[2]+"."+d[1]+"."+d[0]:"—"};
 const compactDate=s=>{const d=String(s||"").split("-");return d.length===3?d[2]+" "+["янв.","фев.","мар.","апр.","мая","июн.","июл.","авг.","сен.","окт.","ноя.","дек."][Number(d[1])-1]:"—"};
-const monthLabel=s=>{const d=String(s).split("-");return ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"][Number(d[1])-1]+" "+d[0]};
+const monthLabel=s=>{if(!s)return "Весь период";const d=String(s).split("-");return ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"][Number(d[1])-1]+" "+d[0]};
 function invoiceStatus(r){if(r.status==="void")return ["Аннулирован","neutral"];if(r.due===0)return ["Оплачен","green"];if(r.payment_due&&r.payment_due<dateNow())return ["Просрочен","red"];if(r.paid>0)return ["Частично","amber"];return ["Ждёт оплаты","wait"]}
 const chip=(label,tone="neutral")=>el("span",{class:"mini-chip "+tone},label);
 const docStatus=r=>chip(...invoiceStatus(r));
@@ -919,7 +948,14 @@ function syncShell(){
  const bar=app.querySelector(".mini-mobilebar");if(bar){
   const invoice=app.querySelector(".strict-invoice"),pageTitle=invoice?app.querySelector("main h1")?.textContent:"Счёт";
   bar.classList.toggle("invoice-mobile-header",!!invoice);
-  bar.replaceChildren(...[icoButton(subView?"Назад":"Открыть меню",subView?"back":"menu",subView?backToList:showDrawer),el("div",{class:"mobile-brand"},invoice?el("h1",{tabindex:"-1"},pageTitle||"Счёт"):el("b",{},"Счёт"),el("span",{},(invoice&&orgDemo===true?"ДЕМО · ":"")+org.name)),invoice?chip("Черновик","wait"):modeChip()].filter(Boolean))
+  const journal=!!app.querySelector(".jr-toolbar")&&!subView&&tab==="home";
+  bar.classList.toggle("jr-bar",journal);
+  if(journal){
+   const orgTitle=el("button",{type:"button",class:"jr-org","aria-label":"Выбрать организацию",click:showDrawer},
+    el("span",{},(orgDemo?"ДЕМО · ":"")+org.name),icon("down"));
+   bar.replaceChildren(...[icoButton("Открыть меню","menu",showDrawer),orgTitle,journalAction()].filter(Boolean));return
+  }
+  bar.replaceChildren(...[icoButton(subView?"Назад":"Открыть меню",subView?"back":"menu",subView?backToList:showDrawer),el("div",{class:"mobile-brand"},invoice?el("h1",{tabindex:"-1"},pageTitle||"Счёт"):el("b",{},"Счёт"),el("span",{},(invoice&&orgDemo===true?"ДЕМО · ":"")+org.name)),invoice?(pageTitle==="Черновик"?chip("Черновик","wait"):null):modeChip()].filter(Boolean))
  }
 }
 function header(title,desc="",action=null){return el("header",{class:"mini-header"},el("div",{class:"desktop-context"},org.name,modeChip()),el("div",{class:"heading-row"},el("div",{},el("h1",{tabindex:"-1"},title),desc?text(desc):null),action),)}
@@ -968,7 +1004,7 @@ function invoiceRows(data,selectedId=null){
  return el("section",{class:"panel doc-list"},el("div",{class:"doc-head"},["Документ","Контрагент","Сумма","Срок оплаты","Статус",""].map(v=>el("span",{},v))),data.rows.length?data.rows.map(r=>invoiceRow(r,selectedId)):el("div",{class:"mini-empty"},icon("doc"),el("b",{},"Пока нет записей"),text(canWrite()?"Измените фильтр или добавьте первый документ.":"Нет документов по выбранным условиям.")))
 }
 function renderPager(data){
- const size=["invoices","drafts","statement-documents"].includes(tab)?50:100;
+ const size=["home","invoices","drafts","statement-documents"].includes(tab)?50:100;
  if(data.count<=size&&page===1)return el("p",{class:"mini-count"},data.count?"Показано "+data.rows.length+" из "+data.count:"0 документов");
  return el("div",{class:"mini-pager"},el("button",{class:"mini-icon",type:"button","aria-label":"Предыдущая страница",disabled:page===1,click:()=>{if(!navigationAllowed())return;page--;run(load)}},icon("back")),el("span",{},"Страница "+page+" · всего "+data.count),el("button",{class:"mini-icon",type:"button","aria-label":"Следующая страница",disabled:page*size>=data.count,click:()=>{if(!navigationAllowed())return;page++;run(load)}},icon("right")))
 }
@@ -996,31 +1032,13 @@ function invoiceToolbar(){
  return el("div",{class:"invoice-toolbar work-invoice-toolbar"},el("div",{class:"searchbar"},f,icoButton("Фильтры"+(statusFilter!=="all"?" (активны)":""),"filter",showFilter)),el("div",{class:"mini-tabs work-invoice-tabs",role:"group","aria-label":"Тип документов"},tabs),tab==="invoices"&&["overdue","void"].includes(statusFilter)?linkButton("Сбросить статус",()=>invoiceFilter("invoices","all")):null)
 }
 const documentCount=n=>String(n)+" "+(n%100>=11&&n%100<=14?"документов":n%10===1?"документ":n%10>=2&&n%10<=4?"документа":"документов");
-function cardSummary(d){
- const metrics=el("section",{class:"panel work-metrics","aria-label":"Счета за выбранный месяц"},
-  [["Выставлено",d.total,""],["Оплачено",d.paid,""],["К получению",d.due,"receivable"],["Из них просрочено",d.overdue,d.overdue>0?"overdue":""]].map(([label,val,tone])=>el("div",{class:"work-metric"},text(label),el("strong",{class:"mini-amount "+tone},displayMoney(val)))));
- const jump=status=>{if(!navigationAllowed())return;query="";invoiceFilter("invoices",status)};
- const follow=el("section",{class:"panel work-attention"},el("h2",{},"Требует внимания"),
-  el("button",{type:"button",class:"attention-row",click:()=>jump("overdue")},el("div",{},el("b",{class:d.overdue_count?"overdue":"neutral"},"Просрочено"),text(documentCount(d.overdue_count))),el("b",{class:"mini-amount"},displayMoney(d.overdue)),icon("right")),
-  el("button",{type:"button",class:"attention-row",click:()=>jump("open")},el("div",{},el("b",{},"К получению")),el("b",{class:"mini-amount"},displayMoney(d.due)),icon("right")),
-  d.drafts_count>0?el("button",{type:"button",class:"attention-row",click:()=>{if(!navigationAllowed())return;query="";invoiceFilter("drafts","all")}},el("b",{},"Черновики"),el("b",{class:"mini-amount"},d.drafts_count),icon("right")):null);
- return el("div",{class:"work-summary"},metrics,follow)
-}
-function homeMonth(){
- const input=el("input",{type:"month","aria-label":"Период",value:month});
- input.addEventListener("change",()=>{if(!navigationAllowed()){input.value=month;return}if(/^\d{4}-\d{2}$/.test(input.value)){month=input.value;run(load)}});
- return el("label",{class:"mini-period"},icon("calendar"),input)
-}
 function readinessWarning(){return orgProfileReady===false?el("p",{class:"setup-warning"},org.role==="owner"?"Заполните реквизиты организации, чтобы выставлять документы.":"Реквизиты не настроены. Обратитесь к владельцу организации."):null}
 function newInvoiceAction(){if(orgProfileReady!==true)return org.role==="owner"?pageAction("Настроить реквизиты",()=>goto("profile"),"bank"):null;return canWrite()?pageAction("Новый счёт",()=>run(()=>invoiceForm())):null}
 function render(){
  if(pending){renderPending();return}
  resetEditor();const content=ensureShell(),data=snapshot;syncShell();
  if(tab==="realizations"){renderRealizations(content,data);return}
- if(tab==="home"){
-  const action=newInvoiceAction();
-  content.replaceChildren(...[header("Главная","За выбранный месяц",action),readinessWarning(),homeMonth(),cardSummary(data),el("div",{class:"section-head"},el("h2",{},"Последние счета"),linkButton("Все счета",()=>goto("invoices"),"right")),invoiceRows(data)].filter(Boolean));return
- }
+ if(tab==="home"){renderJournal(content,data);return}
  const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():canWrite()&&tab!=="profile"&&tab!=="statement-documents"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
  content.replaceChildren(header(head,["invoices","drafts"].includes(tab)?documentCount(data.count)+" · "+monthLabel(month):"",action));
  if(tab==="profile"){settingsMode="child";subView=true;syncShell();const pp=profilePanel(data);content.replaceChildren(header(head,"",linkButton("К настройкам",backToList,"back")),pp);let changed=false;for(const f of pp.querySelectorAll("form,.print-images-panel")){f.addEventListener("input",()=>{changed=true});f.addEventListener("change",()=>{changed=true})}activeDirty=()=>changed;return}
@@ -1356,6 +1374,10 @@ function bulkQuantity(raw){
 }
 const bulkQuantityText=qty=>decimal(qty,3).replace(".",",");
 const bulkLineAmount=item=>lineTotal(decimal(item.qty,3),decimal(item.price,2));
+function editorBuyerName(editor){
+ const picker=editor.querySelector("select[name=party]");
+ return picker?.value?picker.selectedOptions[0]?.textContent:"Подбор"
+}
 function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  if(!navigationAllowed()||!invoiceCatalogCurrent(scope))return;
  let dialog,currentPage=restored?.page||1,query=restored?.query||"",kind=restored?.kind||"",generation=0,selectionRevision=0,rowUpdates=[],positionDialog=null,positionState=null,restorePosition=restored?.position||null,searchTimer=null,queuedPage=null,loadingPage=false,splitRatio=restored?.splitRatio??70;
@@ -1445,7 +1467,7 @@ function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  },true);
  const refreshSelection=()=>{
   const summary=selectionSummary();
-  count.textContent="Итого";
+  count.textContent="Итого за подбор";
   total.textContent=summary.ok?displayMoney(Number(summary.sum)):"Слишком большая сумма";
   apply.disabled=!ready||selected.size===0||!summary.ok||!!positionDialog?.open||!!restorePosition
  };
@@ -1505,7 +1527,7 @@ function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  const tableHead=(cls,items)=>el("div",{class:cls,"aria-hidden":"true"},...items.map(([name,css])=>el("span",{class:css},name)));
  const catalogHead=tableHead("bulk-catalog-columns",[["Наименование / код","bulk-head-name"],["Код","bulk-head-code"],["Ед.","bulk-head-unit"],["Цена, ₽","bulk-head-price"],["","bulk-head-action"]]);
  const selectedHead=tableHead("bulk-selected-columns",[["Наименование","bulk-head-name"],["Кол-во","bulk-head-qty"],["Цена, ₽","bulk-head-price"],["Сумма, ₽","bulk-head-amount"]]);
- const upper=el("section",{class:"bulk-catalog-panel",id:"bulk-catalog-pane","aria-label":"Номенклатура"},el("header",{class:"bulk-catalog-heading"},el("h3",{},"Номенклатура")),el("div",{class:"bulk-catalog-tools"},el("div",{class:"catalog-picker-search"},search),controls),catalogHead,el("div",{class:"bulk-catalog-content"},catalogScroll,status));
+ const upper=el("section",{class:"bulk-catalog-panel",id:"bulk-catalog-pane","aria-label":"Номенклатура"},el("header",{class:"bulk-catalog-heading"},el("h3",{},"Номенклатура")),el("div",{class:"bulk-catalog-tools"},el("div",{class:"catalog-picker-search"},icon("search"),search),controls),catalogHead,el("div",{class:"bulk-catalog-content"},catalogScroll,status));
  const lower=el("section",{class:"bulk-selected-panel",id:"bulk-selected-pane","aria-label":"Выбранные позиции"},el("header",{class:"bulk-selected-heading"},el("h3",{},"Выбранные позиции"),selectedCount),selectedHead,selectedRows);
  const splitter=el("div",{class:"bulk-splitter",role:"separator",tabindex:"0","aria-label":"Высота списка номенклатуры","aria-orientation":"horizontal","aria-controls":"bulk-catalog-pane bulk-selected-pane","aria-valuemin":"25","aria-valuemax":"80","aria-valuenow":String(splitRatio)},el("span",{"aria-hidden":"true"}));
  const footer=el("div",{class:"bulk-catalog-footer"},el("div",{class:"bulk-catalog-total"},count,total),apply);
@@ -1522,40 +1544,35 @@ function showInvoiceBulkCatalog(scope,capacity,commit,restored=null){
  splitter.addEventListener("keydown",e=>{const step={ArrowUp:-5,ArrowDown:5,Home:25-splitRatio,End:80-splitRatio}[e.key];if(step!==undefined){e.preventDefault();setSplit(splitRatio+step)}});
  dialog=modal("Подбор номенклатуры",body);setSplit(splitRatio);
  dialog.classList.add("bulk-catalog-dialog");
- const titleNode=dialog.querySelector(".modal-head h2");if(titleNode){const titleWrap=el("div",{class:"bulk-modal-title"});titleNode.replaceWith(titleWrap);titleWrap.append(titleNode,el("p",{class:"bulk-catalog-subtitle"},app.querySelector(".invoice-editor-header h1")?.textContent||"Счёт"));}
+ const titleNode=dialog.querySelector(".modal-head h2");if(titleNode){const titleWrap=el("div",{class:"bulk-modal-title"});titleNode.replaceWith(titleWrap);titleWrap.append(titleNode,el("p",{class:"bulk-catalog-subtitle"},(editorBuyerName(scope.editor)||"")+" · "+(app.querySelector(".invoice-editor-header h1")?.textContent||"Счёт")));}
  dialog.addEventListener("close",()=>{clearTimeout(searchTimer);queuedPage=null;generation++;if(positionDialog?.open)positionDialog.close()});
  trackInvoiceModal(dialog,()=>{if(!dialog.open)return null;const state={page:search.value.trim()===requestedText&&kind===requestedKind?requestedPage:1,query:search.value.trim(),kind,splitRatio,selected:[...selected],scroll:{page:currentPage,query,kind,catalog:catalogScroll.scrollTop||0,selected:selectedRows.scrollTop||0},position:positionDialog?.open?positionState?.():restorePosition};return ()=>{if(!invoiceCatalogCurrent(scope))return false;showInvoiceBulkCatalog(scope,capacity,commit,state);return true}});
  syncAll();requestPage(currentPage,query)
 }
-async function invoiceForm(draft){
+async function invoiceForm(draft,copy=null){
  if(!canWrite())throw Error("У вас нет права редактировать документы");
  if(orgProfileReady!==true)throw Error("Сначала настройте реквизиты организации");
  const originalScope={actor:user?.actor,id:org?.id,revision:snapshot?.revision,role:org?.role};
  const validScope=()=>user?.actor===originalScope.actor&&org?.id===originalScope.id&&org?.role===originalScope.role&&snapshot?.revision===originalScope.revision&&canWrite()&&orgProfileReady===true;
  const data=await api(base()+"buyers?page=1");
  if(!validScope()||data.revision!==originalScope.revision)throw new ApiError(409,"revision_conflict");
- const d=draft?.data||{date:dateNow(),due:dateNow(),vat:"none",contract:"",lines:[]};
+ const d=draft?.data||{date:dateNow(),due:dateNow(),vat:"none",contract:"",lines:[],party:tab==="home"?journalState().party||undefined:undefined,...copy};
  let chosen=d.party?data.rows.find(x=>x.id===d.party):null;
  if(d.party&&!chosen){const result=await api(base()+"buyers?selected="+encodeURIComponent(d.party));if(!validScope()||result.revision!==originalScope.revision)throw new ApiError(409,"revision_conflict");chosen=result.rows[0]||null;}
- let known=new Map(data.rows.filter(x=>!x.archived).map(x=>[x.id,x]));
+ const known=new Map(data.rows.filter(x=>!x.archived).map(x=>[x.id,x]));
  if(chosen&&!chosen.archived)known.set(chosen.id,chosen);
  const buyerSelect=choice("party",[["","Выберите контрагента"],...Array.from(known.values(),x=>[x.id,x.name])],d.party||"");
- const queryInput=el("input",{type:"search",placeholder:"Название контрагента",maxlength:150});
- let dirty=false,saveButton,issueButton,preview,vatSummary,editor,positionCount,empty,addButton,pickButton;
+ let dirty=!!copy,saveButton,issueButton,preview,vatSummary,editor,positionCount,empty,addButton,pickButton;
  const markDirty=()=>{dirty=true;updateButtons()};
- const updateButtons=()=>{if(saveButton)saveButton.setAttribute("aria-disabled",String(!!draft&&!dirty));if(issueButton)issueButton.setAttribute("aria-disabled",String(!draft||dirty))};
- const findButton=button("Найти контрагента",()=>run(async()=>{
-  const results=await api(base()+"buyers?q="+encodeURIComponent(queryInput.value));
-  if(!validScope()||results.revision!==originalScope.revision)throw new ApiError(409,"revision_conflict");
-  const keep=buyerSelect.value,selected=known.get(keep);
-  known=new Map(results.rows.filter(x=>!x.archived).map(x=>[x.id,x]));
-  if(selected&&!selected.archived&&!known.has(keep))known.set(keep,selected);
-  buyerSelect.replaceChildren(el("option",{value:""},"Выберите контрагента"),...Array.from(known.values(),x=>el("option",{value:x.id},x.name)));
-  buyerSelect.value=known.has(keep)?keep:"";
-  if(buyerSelect.value!==keep)markDirty();
-  alert(results.count>100?"Найдено больше 100. Уточните название.":"Найдено: "+results.rows.length);
- }));
- queryInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();findButton.click()}});
+ const updateButtons=()=>{if(saveButton)saveButton.setAttribute("aria-disabled",String(!!draft&&!dirty));if(issueButton)issueButton.setAttribute("aria-disabled","false")};
+ const selectBuyer=buyer=>{
+  if(!buyer||buyer.archived||!validScope()||!editor.isConnected||buyerSelect.value===buyer.id)return;
+  if(!known.has(buyer.id)){
+   known.set(buyer.id,buyer);
+   buyerSelect.append(el("option",{value:buyer.id},buyer.name))
+  }
+  buyerSelect.value=buyer.id;markDirty()
+ };
  const lines=el("div",{class:"invoice-lines"});let index=0;
  const getField=(block,k)=>block.querySelector("[name='"+k+block.dataset.line+"']");
  function calcPreview(){
@@ -1565,10 +1582,12 @@ async function invoiceForm(draft){
    block.querySelector(".line-no").textContent=String(++i);
    block.querySelector(".line-title").textContent=get("name").value.trim()||"Новая позиция";
    const amount=block.querySelector(".line-amount");
-   block.querySelector(".line-subtitle").textContent=(get("qty").value||"0")+" "+(get("unit").value||"шт")+" × "+get("price").value+" ₽";
-   block.querySelector(".line-qty").textContent=get("qty").value;
+   const qty=get("qty").value.replace(".",",");
+   const unitPrice=displayMoney(minor(get("price").value,2));
+   block.querySelector(".line-subtitle").textContent=qty+" "+(get("unit").value||"шт")+" × "+unitPrice;
+   block.querySelector(".line-qty").textContent=qty;
    block.querySelector(".line-unit").textContent=get("unit").value;
-   block.querySelector(".line-price").textContent=get("price").value;
+   block.querySelector(".line-price").textContent=unitPrice;
    try{const n=lineTotal(get("qty").value,get("price").value);total+=BigInt(n);amount.textContent=displayMoney(n)}catch{ok=false;amount.textContent="—"}
   }
   if(preview)preview.textContent=ok&&total<=999999999999n?displayMoney(Number(total)):"—";
@@ -1622,27 +1641,51 @@ async function invoiceForm(draft){
  d.lines.forEach(add);
  const date=field("Дата",input("date",d.date,"date"));
  const orgName=org.name||workspaceOrganizations().find(o=>o.id===org.id)?.name||"Текущая организация";
- const metadata=el("section",{class:"invoice-meta invoice-editor-panel","aria-labelledby":"invoice-meta-heading"},draft?el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-meta-heading"},"Реквизиты счёта"),icoButton("Удалить черновик","trash",()=>discardInvoiceDraft(draft))):el("h2",{class:"invoice-panel-heading",id:"invoice-meta-heading"},"Реквизиты счёта"),
-  el("div",{class:"invoice-number-date"},fieldText("Номер (пусто — автоматически)","number",d.number||"",false),date),
-  field("Контрагент",buyerSelect),
-  el("details",{class:"buyer-search"},el("summary",{},"Найти контрагента"),el("div",{class:"searchbar"},queryInput,findButton)),
-  fieldText("Договор","contract",d.contract,false));
+ const number=fieldText("Номер","number",d.number||"",false);
+ number.querySelector("input").setAttribute("aria-label","Номер (пусто — автоматически)");
+ const metadata=el("section",{class:"invoice-meta invoice-editor-panel","aria-labelledby":"invoice-meta-heading"},
+  el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-meta-heading"},"Реквизиты счёта"),draft?icoButton("Удалить черновик","trash",()=>discardInvoiceDraft(draft)):null),
+  el("div",{class:"jr-party"},field("Контрагент",buyerSelect),
+   icoButton("Поиск контрагента","search",()=>journalBuyer(selectBuyer,buyerSelect.value))),
+  el("div",{class:"invoice-number-date"},number,date),
+  fieldText("Договор","contract",d.contract,false),field("Оплатить до",input("due",d.due,"date")));
  metadata.querySelector("[name='number']").placeholder="Авто";
  positionCount=el("span",{class:"invoice-tab-count"},"0");
- addButton=el("button",{type:"button",class:"btn primary",click:()=>editLine()},icon("plus"),"Добавить");
- pickButton=el("button",{type:"button",class:"btn soft",click:()=>{if(lines.children.length>=100){alert("Не более 100 позиций");return}showInvoiceBulkCatalog(invoiceCatalogScope(editor,null),100-lines.children.length,items=>{
+ addButton=el("button",{type:"button",class:"mini-link jr-add",click:()=>editLine()},icon("plus"),"Добавить позицию");
+ pickButton=el("button",{type:"button",class:"mini-link jr-pick",click:()=>{if(lines.children.length>=100){alert("Не более 100 позиций");return}showInvoiceBulkCatalog(invoiceCatalogScope(editor,null),100-lines.children.length,items=>{
   if(!validScope()||items.length+lines.children.length>100)return false;
   if(!items.every(i=>Number.isSafeInteger(i.qty)&&i.qty>0&&i.qty<=BULK_MAX_QTY&&Number.isSafeInteger(i.price)&&i.price>=0))return false;
   for(const item of items)add({name:item.name,unit:item.unit,qty:item.qty,price:item.price});
   markDirty();calcPreview();return true
- })}},icon("box"),"Подбор");
+ })}},icon("box"),"Из номенклатуры");
  empty=el("p",{class:"invoice-empty"},"Добавьте позицию вручную или подберите из номенклатуры.");
  const headings=el("div",{class:"invoice-table-head","aria-hidden":"true"},el("span",{},"№"),el("span",{},"Наименование"),el("span",{class:"line-qty"},"Кол-во"),el("span",{class:"line-unit"},"Ед."),el("span",{class:"line-price"},"Цена, ₽"),el("span",{},"Сумма, ₽"));
- const positions=el("section",{class:"invoice-positions invoice-editor-panel","aria-labelledby":"invoice-positions-heading"},el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-positions-heading"},"Товары и услуги"),el("span",{class:"invoice-position-count","aria-live":"polite"},"Позиций: ",positionCount)),el("div",{class:"invoice-table-toolbar"},addButton,pickButton),el("div",{class:"invoice-table"},headings,lines,empty));
+ const tax=choice("vat",["none","0","5","7","10","22","20"].map(v=>[v,v==="none"?"Без НДС":v==="20"?"Включая НДС 20% (реализация до 2026)":"Включая НДС "+v+"%"]),d.vat);
+ tax.setAttribute("aria-label","НДС");
+ const positions=el("section",{class:"invoice-positions invoice-editor-panel","aria-labelledby":"invoice-positions-heading"},
+  el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-positions-heading"},"Товары и услуги"),pickButton),
+  el("div",{class:"invoice-table"},headings,lines,empty),
+  el("div",{class:"jr-addrow"},addButton,el("span",{class:"invoice-position-count","aria-live":"polite"},"Позиций: ",positionCount),tax));
  const assetChoices=[["stamp","Печать"],["signature","Подпись"]].map(([kind,label])=>{const current=data.print_assets?.[kind],saved=d.print_assets?.[kind];const select=choice("print_"+kind,[["","Не включать"],...(current?[[current,"Добавить изображение"]]:[]),...(saved&&saved!==current?[[saved,"Устарело — выберите актуальное"]]:[])],saved||"");select.required=false;select.setAttribute("aria-label",label);return field(label,select)});
- const terms=el("section",{class:"invoice-terms invoice-editor-panel","aria-labelledby":"invoice-terms-heading"},el("h2",{class:"invoice-panel-heading",id:"invoice-terms-heading"},"Условия оплаты"),field("Оплатить до",input("due",d.due,"date")),field("НДС",choice("vat",["none","0","5","7","10","22","20"].map(v=>[v,v==="none"?"Без НДС":v==="20"?"Включая НДС 20% (реализация до 2026)":"Включая НДС "+v+"%"]),d.vat)),orgDemo===false?el("div",{},text("Изображения в печатной форме (не ЭП)"),assetChoices):null,field("Комментарий",el("textarea",{name:"note",rows:"3",maxlength:"500"},d.note||"")));
- editor=form([el("div",{class:"editor-main"},metadata,positions,terms)],f=>{
-  if(draft&&!dirty){alert("Изменений нет. Можно выставить сохранённый черновик.");return}
+ const stampSummary=el("span",{class:"jr-summary"}),noteSummary=el("span",{class:"jr-summary"},d.note?"Заполнен":"");
+ const terms=el("section",{class:"invoice-terms invoice-editor-panel","aria-labelledby":"invoice-terms-heading"},
+  el("h2",{class:"invoice-panel-heading",id:"invoice-terms-heading"},"Условия оплаты"),
+  orgDemo===false?expandable([icon("stamp"),"Печать и подпись"],stampSummary,
+   el("div",{class:"jr-assets"},text("Изображения в печатной форме (не ЭП)"),assetChoices),false,"jr-stamps"):null,
+  expandable([icon("comment"),"Комментарий"],noteSummary,
+    el("textarea",{name:"note","aria-label":"Комментарий",rows:"3",maxlength:"500"},d.note||""),!!d.note,"jr-note"));
+ function stampStatus(){
+  if(orgDemo!==false)return;
+  const labels=[["stamp","Печать"],["signature","Подпись"]].filter(([k])=>editor.elements["print_"+k]?.value).map(([,s])=>s);
+  stampSummary.textContent=labels.join(" · ")||"Не добавлены"
+ }
+ function submitInvoice(f,issue){
+  if(!validScope()||!editor.isConnected)throw new ApiError(409,"revision_conflict");
+  if(draft&&!dirty){
+   if(!issue){alert("Изменений нет. Можно выставить сохранённый черновик.");return}
+   if(!chosen||chosen.archived||buyerSelect.value!==d.party)throw Error("Выберите действующего контрагента");
+   return write("drafts/issue",{draft:draft.id})
+  }
   if(!lines.children.length)throw Error("Добавьте хотя бы одну позицию");
   const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2)}})};
   if(orgDemo===false)inv.print_assets=Object.fromEntries(["stamp","signature"].map(k=>[k,f.get("print_"+k)]).filter(x=>x[1]));
@@ -1652,28 +1695,34 @@ async function invoiceForm(draft){
    if(!window.confirm("Изменить историческую ставку НДС 20%? Проверьте ставку на дату реализации."))return;
    payload.confirm_historical_vat_change=true;
   }
-  return write("drafts",payload)
- },"Сохранить черновик");
- editor.className="invoice-editor strict-invoice";
- saveButton=editor.lastElementChild;
- issueButton=button("Выставить счёт",()=>run(()=>{
-  if(!draft||dirty)throw Error("Сначала сохраните изменения черновика");
-  if(!chosen||chosen.archived||buyerSelect.value!==d.party)throw Error("Выберите действующего контрагента и сохраните черновик");
-  return write("drafts/issue",{draft:draft.id})
- }),true);
- issueButton.setAttribute("aria-label","Выставить сохранённый черновик");
- saveButton.textContent="Сохранить";saveButton.setAttribute("aria-label","Сохранить черновик");
+  if(!issue)return write("drafts",payload);
+  return draft?write("drafts/issue",payload):write("invoices",inv)
+ }
+ // Capture values before run() disables the fields. Enter in a text box must
+ // never publish or save an invoice by accident.
+ function commitInvoice(issue){
+  if(!navigationAllowed()||!editor.reportValidity())return;
+  const fields=new FormData(editor);
+  return run(()=>submitInvoice(fields,issue))
+ }
+ editor=el("form",{class:"invoice-editor strict-invoice",submit:e=>e.preventDefault()},el("div",{class:"editor-main"},metadata,positions,terms));
+ saveButton=button("В черновики",()=>commitInvoice(false));
+ saveButton.setAttribute("aria-label","Сохранить черновик");
+ issueButton=button("Выставить счёт",()=>commitInvoice(true),true);
+ if(draft)issueButton.setAttribute("aria-label","Выставить сохранённый черновик");
+ stampStatus();editor.addEventListener("change",stampStatus);
+ editor.addEventListener("input",e=>{if(e.target.name==="note")noteSummary.textContent=e.target.value.trim()?"Заполнен":""});
  preview=el("strong",{},"—");vatSummary=el("span",{class:"dock-vat"});
- const dock=el("div",{class:"invoice-dock"},vatSummary,el("div",{class:"dock-total"},text("Итого"),preview),el("div",{class:"invoice-dock-actions"},saveButton,issueButton),el("p",{class:"editor-hint"},"Сначала сохраните черновик. Выставление не регистрирует продажу автоматически."));
+ const dock=el("div",{class:"invoice-dock"},vatSummary,el("div",{class:"dock-total"},text("Итого"),preview),el("div",{class:"invoice-dock-actions"},saveButton,issueButton));
  editor.append(dock);
- editor.addEventListener("input",e=>{if(e.target!==queryInput){markDirty();calcPreview()}});
- editor.addEventListener("change",e=>{if(e.target!==queryInput){markDirty();calcPreview()}});
+ editor.addEventListener("input",()=>{markDirty();calcPreview()});
+ editor.addEventListener("change",()=>{markDirty();calcPreview()});
  open(draft?"Черновик":"Новый счёт",editor,orgName,null,false);
- const editorHeader=editor.previousElementSibling;if(editorHeader?.classList){editorHeader.classList.add("invoice-editor-header");editorHeader.querySelector(".heading-row")?.append(el("span",{class:"mini-chip wait invoice-editor-status"},"Черновик"))}
+ const editorHeader=editor.previousElementSibling;if(editorHeader?.classList){editorHeader.classList.add("invoice-editor-header");if(draft)editorHeader.querySelector(".heading-row")?.append(el("span",{class:"mini-chip wait invoice-editor-status"},"Черновик"))}
  activeDirty=()=>dirty||!!invoiceSuspension;updateButtons();calcPreview();
 }
 
-async function downloadPDF(path,revision,filename){
+async function downloadPDF(path,revision,filename,share=false){
  const actor=user?.actor,orgid=org?.id;
  if(!actor||!orgid||!Number.isSafeInteger(revision)||snapshot?.revision!==revision)throw Error("Обновите данные");
  const url="/api/v1/"+base()+path+(path.includes("?")?"&":"?")+"revision="+revision;
@@ -1686,6 +1735,15 @@ async function downloadPDF(path,revision,filename){
   blob=await r.blob();if(blob.size<5||blob.size>20*1024*1024||await blob.slice(0,5).text()!=="%PDF-")throw Error("Неверный PDF");
  }finally{clearTimeout(timer)}
  if(!await session()||user.actor!==actor||org?.id!==orgid||org.revision!==revision||document.hidden){alert("Данные или сеанс изменились. Обновите список перед выгрузкой.");return}
+ if(share&&navigator.share&&navigator.canShare){
+  const files=[new File([blob],filename,{type:"application/pdf"})];
+  if(navigator.canShare({files})){
+   try{await navigator.share({files,title:filename});return}catch(e){
+    if(e.name==="AbortError")return;
+    if(e.name!=="NotAllowedError")throw e
+   }
+  }
+ }
  const link=el("a",{href:URL.createObjectURL(blob),download:filename});const objectUrl=link.href;
  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);alert("PDF подготовлен");
 }
@@ -1781,7 +1839,7 @@ async function beginForegroundCheck(){
  }catch{
   // Preserve the unsaved DOM in memory but never reveal it until identity and membership are revalidated.
   recoveryGate();
- }finally{foregroundCheck=false;if(!document.hidden&&!foregroundGate){app.hidden=false;if(verified&&user){apRestore();appearancePreviewRefresh?.();resumeInvoiceModal()}}}
+ }finally{foregroundCheck=false;if(!document.hidden&&!foregroundGate){app.hidden=false;if(verified&&user){apRestore();appearancePreviewRefresh?.();resumeInvoiceModal();if(snapshot?.receipt)presentReceipt(snapshot)}}}
 }
 document.addEventListener("visibilitychange",()=>{
  if(!user){if(document.hidden){const p=app.querySelector?.(".login-scene input[name=password]"),b=app.querySelector?.(".login-eye");if(p&&b)setLoginPasswordVisibility(p,b,false)}return}

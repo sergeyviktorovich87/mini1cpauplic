@@ -28,6 +28,13 @@ def save_draft(org,data):
     else:dr=InvoiceDraft.objects.create(organization=org,party=p,data=clean)
     return {"id":str(dr.id),"total":total,"vat_total":vat_total,"status":"draft"}
 def issue_draft(org,data):
+    # An edited draft is validated, saved and issued inside the same mutation.
+    # Neither a conflict nor a failed print preflight may commit just the edit.
+    if "invoice" in data:
+        if data["draft"] is None:raise Reject("invalid_id")
+        save_draft(org,data)
+    elif "confirm_historical_vat_change" in data:
+        raise Reject("invalid_historical_vat_confirmation")
     dr=InvoiceDraft.objects.filter(organization=org,id=uuid(data["draft"])).first()
     if not dr:raise Reject("not_found",404)
     if dr.issued_invoice_id:raise Reject("already_issued",409)
@@ -70,7 +77,7 @@ def discard(request,org_id):
 
 @require_http_methods(["POST"])
 def issue(request,org_id):
-    return mutation(request,org_id,"issue",["draft"],issue_draft)
+    return mutation(request,org_id,"issue",["draft"],issue_draft,optional=("invoice","confirm_historical_vat_change"))
 @require_GET
 def detail(request,org_id,invoice_id):
     def read(org):
