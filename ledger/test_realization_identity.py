@@ -99,13 +99,15 @@ class RealizationIdentity(TestCase):
 
     def test_buyer_changed_before_and_after_draft(self):
         invoice=self.make_invoice()
+        invoice_after=self.make_invoice()  # A separate full link, same original identity.
         d_before=self.make_draft(invoice)
         self.set_buyer(self.other_buyer)
-        d_after=self.make_draft(invoice)
+        d_after=self.make_draft(invoice_after)
         for draft in (d_before,d_after):
             for route in ("prepare","paper"):
                 self.assert_rejected_unchanged(draft,route)
-        self.assertEqual(Invoice.objects.get(pk=invoice).snapshot.buyer["inn"],self.buyer["inn"])
+        for source in (invoice,invoice_after):
+            self.assertEqual(Invoice.objects.get(pk=source).snapshot.buyer["inn"],self.buyer["inn"])
 
     def test_seller_changed_before_preparation_upd(self):
         invoice=self.make_invoice()

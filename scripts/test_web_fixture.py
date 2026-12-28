@@ -34,6 +34,7 @@ if os.environ.get("MINI_REALIZATION_FIXTURE")=="1":
     with transaction.atomic():
         create_invoice(oa,dict(party=str(party.pk),number=12,date="2026-01-02",due="2026-01-10",vat="none",contract="Договор 12",lines=[dict(name="ТО 4 лифтов за декабрь",unit="усл",qty=1000,price=4067830)]))
         create_invoice(oa,dict(party=str(party.pk),number=11,date="2025-12-29",due="2026-01-10",vat="none",contract="Договор 11",lines=[dict(name="ТО 4 лифтов за декабрь",unit="усл",qty=1000,price=4067830)]))
+        create_invoice(oa,dict(party=str(party.pk),number=13,date="2026-02-02",due="2026-02-10",vat="none",contract="Договор 13",lines=[dict(name="Трос",unit="кг",qty=230,price=395000)]))
 # Synthetic updater status and marker only in this loopback test fixture.
 import tempfile, datetime, json, uuid
 from ledger import updates

@@ -41,6 +41,33 @@ def drafts(request,org_id):
         from .dashboard import drafts_read
         return drafts_read(request,org)
     return snapshot_response(request,org_id,read)
+def discard_draft(org,data):
+    dr=InvoiceDraft.objects.filter(organization=org,id=uuid(data["draft"])).first()
+    if not dr:raise Reject("not_found",404)
+    if dr.issued_invoice_id:raise Reject("already_issued",409)
+    ident=str(dr.id)
+    dr.delete()
+    return {"id":ident,"status":"discarded"}
+
+@require_http_methods(["POST"])
+def discard(request,org_id):
+    from django.db import transaction,OperationalError
+    from .counterparty_lookup import fresh_session
+    from .lookup_common import LookupError
+    from .views import reply
+    # SQLite's configured IMMEDIATE transaction serializes revocation and this
+    # destructive operation, including idempotent replay. Re-read the session
+    # inside that lock rather than trusting middleware's cached authentication.
+    try:
+        with transaction.atomic():
+            fresh_session(request)
+            if request.headers.get("X-Mini-Actor")!=str(request.user.pk):return reply({"error":"account_changed"},401)
+            return mutation(request,org_id,"draft-discard",["draft"],discard_draft)
+    except LookupError as e:return reply({"error":e.code},e.status)
+    except OperationalError as e:
+        if "locked" not in str(e).lower():raise
+        return reply({"error":"retry"},503)
+
 @require_http_methods(["POST"])
 def issue(request,org_id):
     return mutation(request,org_id,"issue",["draft"],issue_draft)

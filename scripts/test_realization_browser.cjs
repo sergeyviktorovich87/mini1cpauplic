@@ -7,8 +7,9 @@ if(engine===chromium)options.args=["--no-sandbox"];
  const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844},acceptDownloads:true});
  const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
  const url="https://localhost:18443/",button=(name,root=p)=>root.getByRole("button",{name,exact:true});
- const title=async label=>{await p.getByRole("heading",{name:label,exact:true}).waitFor();await p.waitForFunction(()=>document.querySelector("#app")&&!document.querySelector(".skeleton")&&!document.querySelector("#app").hidden)};
- const nav=async name=>{if(await button("Открыть меню").isVisible()){await button("Открыть меню").click();const drawer=p.getByRole("dialog",{name:"Меню"});await drawer.waitFor();await button(name,drawer).click()}else await button(name,p.locator(".mini-side")).click()};
+ const idle=async()=>await p.waitForFunction(()=>!busy&&!foregroundCheck&&!foregroundGate&&!pending);
+ const title=async label=>{await p.getByRole("heading",{name:label,exact:true}).waitFor();await p.waitForFunction(()=>document.querySelector("#app")&&!document.querySelector(".skeleton")&&!document.querySelector("#app").hidden);await idle()};
+ const nav=async name=>{await idle();if(await button("Открыть меню").isVisible()){await button("Открыть меню").click();const drawer=p.getByRole("dialog",{name:"Меню"});await drawer.waitFor();await button(name,drawer).click()}else await button(name,p.locator(".mini-side")).click()};
  const login=async(name,password)=>{await p.goto(url);await p.getByLabel("Логин").fill(name);await p.getByLabel("Пароль").fill(password);await button("Войти").click();await p.getByRole("combobox",{name:"Организация"}).selectOption({label:"A"});await title("Главная")};
  const layout=async()=>{const info=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,bad:[...document.querySelectorAll("button,input,select")].filter(x=>x.offsetWidth&&x.offsetHeight).filter(x=>x.getBoundingClientRect().right>innerWidth+2||x.getBoundingClientRect().left< -2).map(x=>x.getAttribute("aria-label")||x.textContent.trim())}));assert.ok(info.scroll<=info.w+2,JSON.stringify(info));assert.deepEqual(info.bad,[],JSON.stringify(info))};
  const screenSet=async label=>{
@@ -78,8 +79,55 @@ if(engine===chromium)options.args=["--no-sandbox"];
  for(const key of ["buyer_position","buyer_name","buyer_responsible_position","buyer_responsible_name"])assert.equal(await field(key).inputValue(),"");
  await button("Сохранить черновик").click();await title("Реализация");await button("УПД",p.locator(".real-tabs")).click();await title("Реализация");await p.locator(".real-row").filter({hasText:"без номера"}).click();await title("УПД · без номера");p.once("dialog",d=>d.accept());paperResponse=p.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/realizations/paper"));await button("Подготовить печатную форму").click();assert.equal((await paperResponse).status(),201);await title("Реализация");
  await button("Открыть УПД № 2").click();await title("УПД № 2");paperDownload=p.waitForEvent("download");await button("Скачать форму для подписи").click();const downloaded=await paperDownload;assert.match(downloaded.suggestedFilename(),/realization-paper-upd2-/);const raw=await require("node:fs/promises").readFile(await downloaded.path());assert.equal(raw.subarray(0,4).toString(),"%PDF");await button("Назад").click();await title("Реализация");
+ // List deletion is separate from row opening; prepared documents have no delete affordance.
+ await button("Все",p.locator(".real-tabs")).click();await title("Реализация");
+ await chooseNew("Акт выполненных работ");await title("Новый акт");await chooseParty();await chooseCatalog("ТО 4 лифтов за декабрь","1");await field("number").fill("97");await button("Сохранить черновик").click();await title("Реализация");
+ const remove=button("Удалить Акт № 97");await remove.waitFor();
+ for(const width of [320,390,720,1440]){await p.setViewportSize({width,height:844});await layout();assert.equal(await remove.isVisible(),true)}
+ await p.setViewportSize({width:320,height:844});p.once("dialog",d=>{assert.match(d.message(),/ДЕМО УК/);return d.dismiss()});await remove.click();assert.equal(await remove.count(),1);
+ p.once("dialog",d=>d.accept());await remove.click();await title("Реализация");await remove.waitFor({state:"detached"});
+ assert.equal(await button("Удалить Акт № 1").count(),0);
+ // Direct invoice-card entry: exact transfer, no autosave, explicit classification,
+ // safe recovery when a response was lost and a new application instance opens.
+ const directInvoice=async (month,n)=>{
+  await nav("Счета");await title("Счета");await button("Фильтры").click();
+  const filters=p.getByRole("dialog",{name:"Фильтры"});await filters.getByLabel("Месяц").fill(month);await button("Применить",filters).click();await filters.waitFor({state:"detached"});
+  await button("Открыть счёт № "+n).click();await title("Счёт № "+n);
+ };
+ const direct=async ()=>{
+  await button("Действия со счётом").click();
+  const actions=p.getByRole("dialog",{name:"Действия со счётом"});await button("Создать на основании",actions).click()
+ };
+ await directInvoice("2025-12",11);
+ const beforePosts=posts.length;await direct();
+ let directChooser=p.getByRole("dialog",{name:"Создать на основании"});await directChooser.waitFor();
+ p.once("dialog",d=>d.dismiss());await directChooser.locator("button.real-choice").filter({hasText:"Акт выполненных работ"}).click();
+ assert.equal(await directChooser.isVisible(),true);assert.equal(posts.length,beforePosts);
+ p.once("dialog",d=>d.accept());await directChooser.locator("button.real-choice").filter({hasText:"Акт выполненных работ"}).click();await title("Новый акт");
+ assert.equal(await field("contract").inputValue(),"Договор 11");assert.equal(await field("qty").inputValue(),"1");assert.equal(await field("price").inputValue(),"40678.3");assert.equal(await field("qty").getAttribute("readonly"),"");assert.equal(posts.length,beforePosts);
+ const movements=[];p.on("request",r=>{if(r.method()==="POST"&&r.url().includes("/movements"))movements.push(r)});
+ let directLost=false;
+ await p.route("**/realizations",async route=>{if(route.request().method()==="POST"&&!directLost){directLost=true;const res=await route.fetch();assert.equal(res.status(),201);await route.abort()}else await route.continue()});
+ await button("Сохранить черновик").click();await p.getByRole("heading",{name:"Результат операции неизвестен"}).waitFor();
+ const directDocument=posts.at(-1).document;assert.equal(directDocument.contract,"Договор 11");assert.equal(directDocument.lines[0].kind,"service");assert.equal(directDocument.lines[0].price,4067830);
+ await p.unroute("**/realizations");await p.reload();
+ await p.getByRole("combobox",{name:"Организация"}).selectOption({label:"A"});await title("Главная");
+ await directInvoice("2025-12",11);await direct();await title("Акт · без номера");
+ assert.match(await p.locator("main").innerText(),/Связан счёт/);assert.equal(posts.length,beforePosts+1);assert.equal(await button("Редактировать").count(),1);
+ await button("Назад").click();await title("Реализация");
+ await directInvoice("2026-02",13);await direct();directChooser=p.getByRole("dialog",{name:"Создать на основании"});
+ await directChooser.locator("button.real-choice").filter({hasText:"УПД"}).click();await title("Новый УПД-2");
+ assert.equal(await field("qty").inputValue(),"0.23");assert.equal(await field("price").inputValue(),"3950");assert.equal(await field("kind").inputValue(),"");
+ const invalidKind=field("kind");assert.equal(await invalidKind.evaluate(e=>e.required&&e.validity.valueMissing),true);await invalidKind.evaluate(e=>e.addEventListener("invalid",()=>e.dataset.browserInvalid="1",{once:true}));await button("Сохранить черновик").click();await p.waitForFunction(()=>document.querySelector('select[name="kind"]')?.dataset.browserInvalid==="1");await title("Новый УПД-2");assert.equal(posts.length,beforePosts+1);
+ await field("kind").selectOption("goods");await button("Сохранить черновик").click();await title("Реализация");
+ assert.equal(posts.at(-1).document.lines[0].qty,230);assert.equal(posts.at(-1).document.lines[0].kind,"goods");
+ assert.equal(movements.length,0);await directInvoice("2026-02",13);await direct();await title("УПД · без номера");assert.equal(posts.length,beforePosts+2);
+ await button("Назад").click();await title("Реализация");
  await button("Открыть меню").click();await button("Настройки",p.getByRole("dialog",{name:"Меню"})).click();await title("Настройки");await button("Выйти из аккаунта").click();await button("Войти").waitFor();await login("viewer","test-demo-password-V3");await nav("Реализация");await title("Реализация");assert.equal(await button("Новый документ").count(),0);await button("Открыть УПД № 1").click();await title("УПД № 1");assert.equal(await button("Подготовить документ").count(),0);assert.equal(await button("Редактировать").count(),0);
- await button("Назад").click();await title("Реализация");const revoke=await ctx.request.post(url+"__mini_test__/revoke-viewer");assert.equal(revoke.status(),200);assert.equal(await revoke.text(),"REVOKED");const denied=p.waitForResponse(r=>r.request().method()==="GET"&&/\/realizations\/[0-9a-f-]{36}$/.test(r.url())&&r.status()===404);await button("Открыть УПД № 1").click();assert.equal((await (await denied).json()).error,"not_found");await p.getByText("Доступ или данные изменились. Обновите список.").waitFor();assert.equal(await p.locator(".real-row").count(),0);
+ await button("Назад").click();await title("Реализация");
+ await directInvoice("2026-02",13);assert.equal(await button("Действия со счётом").count(),0);
+ await button("Назад").click();await title("Счета");
+ await nav("Реализация");await title("Реализация");const revoke=await ctx.request.post(url+"__mini_test__/revoke-viewer");assert.equal(revoke.status(),200);assert.equal(await revoke.text(),"REVOKED");const denied=p.waitForResponse(r=>r.request().method()==="GET"&&/\/realizations\/[0-9a-f-]{36}$/.test(r.url())&&r.status()===404);await button("Открыть УПД № 1").click();assert.equal((await (await denied).json()).error,"not_found");await p.getByText("Доступ или данные изменились. Обновите список.").waitFor();assert.equal(await p.locator(".real-row").count(),0);
  assert.deepEqual(errors,[]);
  console.log("REALIZATION_BROWSER_OK");
  }finally{await browser.close()}
