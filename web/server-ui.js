@@ -839,7 +839,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha27"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha28"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -980,7 +980,45 @@ function profilePanel(d){
  if(org.role!=="owner")return panel(text(p.name),text("Редактировать реквизиты может владелец."));
  let profileDirty=false;const details=panel(text(d.demo===true?"Демонстрационная организация. Реальные реквизиты запрещены.":"Проверка контрольных цифр не подтверждает принадлежность счёта."),form([Object.entries(labels).map(([k,v])=>fieldText(v,k,p[k]||"",k==="name")),field("НДС",choice("vat",["none","0","5","7","10","22"].map(v=>[v,v==="none"?"Без НДС":v+"%"]),p.vat)),field("Дней на оплату",input("days",p.days,"number")),field("Режим",choice("demo",[["true","Демо"],["false","Рабочий"]],String(d.demo??!workspacesEnabled())))],f=>write("profile",{profile:{...Object.fromEntries(Object.keys(labels).map(k=>[k,f.get(k)])),vat:f.get("vat"),days:Number(f.get("days"))},demo:f.get("demo")==="true"})));
  const original=details.querySelector("form");original.addEventListener("input",()=>profileDirty=true);original.addEventListener("change",()=>profileDirty=true);
+ if(d.demo!==true)installOwnProfileLookup(original,p.inn||'');
  if(d.demo===false)details.append(printImagesPanel(d,()=>profileDirty));return details;
+}
+function installOwnProfileLookup(formNode,savedInn){
+ const keys=['name','inn','kpp','address'],controls=Object.fromEntries(keys.map(k=>[k,formNode.elements.namedItem(k)])),mode=formNode.elements.namedItem('demo');
+ const scope={actor:user?.actor,appearanceScope:user?.appearance_scope,id:org?.id,workspaceId:org?.workspace_id,revision:snapshot?.revision};
+ const current=()=>user?.actor===scope.actor&&user?.appearance_scope===scope.appearanceScope&&org?.id===scope.id&&org?.workspace_id===scope.workspaceId&&(!workspacesEnabled()||canManageWorkspace(scope.workspaceId))&&org?.role==='owner'&&org?.revision===scope.revision&&snapshot?.revision===scope.revision&&tab==='profile'&&formNode.isConnected&&app.contains(formNode)&&mode.value==='false'&&!document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate;
+ const values=()=>Object.fromEntries(keys.map(k=>[k,controls[k].value]));
+ const same=before=>keys.every(k=>controls[k].value===before[k]);
+ async function revalidate(){
+  if(!current())return false;
+  try{if(!await session())return false}catch{app.hidden=true;closeDialogs();recoveryGate();return false}
+  if(!current()){closeDialogs();alert('Доступ или данные организации изменились. Повторите поиск.');return false}return true
+ }
+ async function search(){
+  if(!current()){alert('Поиск доступен только в рабочей организации.');return}
+  const expected=lookupInput(controls),before=values();
+  if(savedInn&&savedInn!==expected.inn){alert('ИНН уже сохранён для другой организации. Создайте отдельную организацию.');return}
+  if(!await revalidate()||!same(before))return;
+  try{
+   const result=await api('orgs/'+scope.id+'/profile-lookup','POST',expected.kpp?expected:{inn:expected.inn},null,scope.actor);
+   if(!current()||!same(before)||!await revalidate()||!same(before))return;
+   if(result.revision!==scope.revision){alert('Данные изменились. Повторите поиск.');return}
+   const rows=lookupMatches(result,expected.inn,expected.kpp);
+   if(!rows.length){alert('Организация не найдена. Проверьте ИНН или заполните реквизиты вручную.');return}
+   let dialog;
+   const cards=rows.map(r=>{
+    const [status,tone]=LOOKUP_STATUS[r.status],next={name:r.name,inn:r.inn,kpp:r.kpp,address:r.inn.length===10&&r.address?r.address:before.address};
+    const labels={name:'Наименование',inn:'ИНН',kpp:'КПП',address:'Адрес'};
+    const changes=keys.filter(k=>before[k]!==next[k]).map(k=>text(labels[k]+': '+(before[k]||'—')+' → '+(next[k]||'—')));
+    return el('article',{class:'lookup-result'},el('div',{class:'lookup-result-meta'},chip(status,tone),el('span',{},LOOKUP_BRANCH[r.branch])),el('b',{},r.name),text('ИНН '+r.inn+(r.kpp?' · КПП '+r.kpp:'')),text(r.address||'Адрес не предоставлен; ручное поле сохранится.'),changes,r.status!=='ACTIVE'?el('p',{class:'lookup-caution'},'Проверьте статус перед оформлением документов.'):null,el('button',{type:'button',class:'btn soft lookup-fill',click:()=>{if(!navigationAllowed())return;run(async()=>{if(!dialog?.open||!await revalidate()||!dialog.open||!same(before)){alert('Реквизиты изменились. Повторите поиск.');return}for(const k of keys)if(controls[k].value!==next[k]){controls[k].value=next[k];controls[k].dispatchEvent(new Event('input',{bubbles:true}))}dialog.close();alert('Реквизиты заполнены в форме. Проверьте и сохраните вручную.')})}},icon('check'),'Использовать указанные реквизиты'))
+   });
+   dialog=modal('Реквизиты своей организации',el('div',{class:'lookup-results'},text('Выберите запись. Изменения ниже применятся только к форме; банк, счета, БИК, НДС и подписант не изменятся.'),result.limited?text('Список может быть неполным. Укажите точный КПП.'):null,cards))
+  }catch(e){if(e.status===401)throw e;if(current())alert(e.code==='profile_inn_mismatch'?'ИНН уже сохранён для другой организации. Создайте отдельную организацию.':lookupFailure(e))}
+ }
+ controls.inn.setAttribute('inputmode','numeric');controls.inn.setAttribute('maxlength','12');controls.kpp.setAttribute('inputmode','numeric');controls.kpp.setAttribute('maxlength','9');
+ const find=el('button',{type:'button',class:'btn soft inn-lookup-button',click:()=>{if(navigationAllowed())run(search)}},icon('search'),'Найти по ИНН');
+ const slot=el('div',{class:'inn-lookup-field'},find);controls.inn.closest('label').after(slot);
+ const visibility=()=>{slot.hidden=mode.value!=='false'};mode.addEventListener('change',visibility);visibility()
 }
 async function preparePrintImage(file){
  if(!file||file.size>8*1024*1024||!["image/png","image/jpeg"].includes(file.type))throw Error("Выберите PNG или JPEG до 8 МБ");

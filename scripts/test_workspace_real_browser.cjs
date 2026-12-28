@@ -50,6 +50,37 @@ const OA="10101010-1010-4010-8010-101010101010",OC="30303030-3030-4030-8030-3030
    if(name==="Рабочая организация один")await b(owner,"Создать организацию").click();else await menu(owner,"Создать организацию");await h(owner,"Новая организация").waitFor();await owner.getByLabel("Название организации",{exact:true}).fill(name);
    await b(owner,"Создать организацию").click();await h(owner,"Реквизиты").waitFor();await stable(owner);
    assert.equal(await owner.getByLabel("Наименование",{exact:true}).inputValue(),name);assert.equal(await sel(owner,"demo").inputValue(),"false");
+   // Fresh organization: actual secured profile search; no automatic save, preserves bank and private IP address.
+   const legal=name==="Рабочая организация один",inn=legal?"1234567894":"123456789047";
+   const field=x=>owner.getByLabel(x,{exact:true});
+   const profilePosts=[];const track=r=>{if(r.method()==="POST"&&new URL(r.url()).pathname.endsWith("/profile"))profilePosts.push(r.postDataJSON())};
+   owner.on("request",track);
+   await field("ИНН").fill(inn);await field("Адрес").fill("Ручной адрес");await field("Банк").fill("Синтетический банк");
+   const bic="123456789";
+   const code=(prefix,digit)=>Array.from({length:10},(_,i)=>digit.repeat(19)+i).find(n=>Array.from(prefix+n).reduce((a,c,j)=>a+Number(c)*[7,1,3][j%3],0)%10===0);
+   const acc=code(bic.slice(-3),"1"),corr=code("0"+bic.slice(4,6),"2");
+   await field("БИК").fill(bic);await field("Расчётный счёт").fill(acc);await field("Корр. счёт").fill(corr);
+   await b(owner,"Найти по ИНН").click();let found=owner.getByRole("dialog",{name:"Реквизиты своей организации"});await found.waitFor();
+   await found.getByRole("button",{name:"Закрыть",exact:true}).click();
+   assert.equal(await field("Адрес").inputValue(),"Ручной адрес");assert.equal(profilePosts.length,0);
+   await b(owner,"Найти по ИНН").click();await found.waitFor();
+   await found.getByRole("button",{name:"Использовать указанные реквизиты",exact:true}).click();
+   await found.waitFor({state:"detached"});
+   assert.equal(await field("Наименование").inputValue(),name);
+   assert.equal(await field("ИНН").inputValue(),inn);
+   assert.equal(await field("КПП").inputValue(),legal?"123456789":"");
+   assert.equal(await field("Адрес").inputValue(),legal?"Учебная улица":"Ручной адрес");
+   assert.equal(await field("Банк").inputValue(),"Синтетический банк");
+   assert.equal(await field("БИК").inputValue(),bic);assert.equal(await field("Расчётный счёт").inputValue(),acc);assert.equal(await field("Корр. счёт").inputValue(),corr);
+   assert.equal(profilePosts.length,0);
+   await layout(owner);
+   const savedProfile=owner.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname.endsWith("/profile"));
+   await b(owner,"Сохранить").click();const saved=await savedProfile;assert.equal(saved.status(),201);const persisted=await saved.json();assert.equal(persisted.profile.inn,inn);assert.equal(persisted.profile.acc,acc);assert.equal(persisted.profile.corr,corr);assert.equal(persisted.demo,false);assert.equal(persisted.revision,profilePosts[0].expected_revision+1);await stable(owner);
+   assert.equal(profilePosts.length,1);
+   assert.equal(profilePosts[0].profile.inn,inn);assert.equal(profilePosts[0].profile.acc,acc);
+   await owner.getByRole("button",{name:"Найти по ИНН",exact:true}).waitFor();
+   owner.off("request",track);
+
   }
   const ownSession=await session(owner),ids=Object.fromEntries(ownSession.organizations.map(o=>[o.name,o.id]));
   assert.equal(ownSession.organizations.length,2);const first=ids["Рабочая организация один"],second=ids["Рабочая организация два"];assert.ok(first&&second);

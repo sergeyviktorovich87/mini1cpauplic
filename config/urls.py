@@ -41,7 +41,7 @@ urlpatterns += [path("api/v1/passkeys/register/start",passkeys.register_start),p
 from ledger import dashboard
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/summary",dashboard.summary)]
 from ledger import counterparty_lookup
-urlpatterns += [path("api/v1/orgs/<uuid:org_id>/counterparty-lookup",counterparty_lookup.lookup)]
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/counterparty-lookup",counterparty_lookup.lookup),path("api/v1/orgs/<uuid:org_id>/profile-lookup",counterparty_lookup.lookup,{"profile":True})]
 from ledger.workspace_urls import urlpatterns as workspace_patterns
 urlpatterns += workspace_patterns
 from ledger import realization
