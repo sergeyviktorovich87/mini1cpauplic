@@ -12,7 +12,7 @@ class Realizations(TestCase):
     self.c.force_login(self.a);self.c.get("/api/v1/session",secure=True)
     self.base=f"/api/v1/orgs/{self.oa.id}"
  def post(self,path,data,key=None):
-    return self.c.post(self.base+path,data,content_type="application/json",secure=True,HTTP_ORIGIN="https://testserver",HTTP_X_CSRFTOKEN=self.c.cookies["csrftoken"].value,HTTP_IDEMPOTENCY_KEY=str(key or uuid4()))
+    return self.c.post(self.base+path,data,content_type="application/json",secure=True,HTTP_ORIGIN="https://testserver",HTTP_X_CSRFTOKEN=self.c.cookies["csrftoken"].value,HTTP_IDEMPOTENCY_KEY=str(key or uuid4()),**({"HTTP_X_MINI_ACTOR":str(self.a.pk)} if path=="/realizations/discard" else {}))
  def transfer(self,**changes):
     return dict(consignor="Вымышленный отправитель",consignor_address="Тестовый адрес 1",consignee="Вымышленный получатель",consignee_address="Тестовый адрес 2",transport="",other_transfer="",received_date=None,other_receipt="",seller_responsible_position="Директор",seller_responsible_name="Иванов И.И.",buyer_responsible_position="Директор",buyer_responsible_name="Петров П.П.")|changes
  def rev(self):
@@ -65,11 +65,95 @@ class Realizations(TestCase):
  def test_invoice_link_explicit_no_movements(self):
     invoice=self.post("/invoices",dict(expected_revision=0,party=str(self.pa.pk),number=1,date="2026-12-22",due="2026-12-29",vat="none",contract="Договор 1",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000)]))
     self.assertEqual(invoice.status_code,201,invoice.content)
-    i=self.make(invoice=invoice.json()["id"])
+    iid=invoice.json()["id"]
+    key=uuid4()
+    payload=dict(expected_revision=self.rev(),draft=None,document=self.doc(invoice=iid))
+    first=self.post("/realizations",payload,key)
+    self.assertEqual(first.status_code,201,first.content)
+    i=first.json()["id"];rev=self.rev()
+    self.assertEqual(self.post("/realizations",payload,key).json(),first.json())
+    self.assertEqual(self.post("/realizations",payload).status_code,409) # stale revision
+    for changes in ({},dict(kind="upd2",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000,kind="goods")])):
+        duplicate=self.post("/realizations",dict(expected_revision=rev,draft=None,document=self.doc(invoice=iid,**changes)))
+        self.assertEqual((duplicate.status_code,duplicate.json().get("error")),(409,"invoice_already_linked"))
+    self.assertEqual(self.rev(),rev)
+    self.assertEqual(RealizationDocument.objects.count(),1)
+    # Retain regression coverage for historical duplicate drafts already in DB.
+    original=RealizationDocument.objects.get(pk=i)
+    from copy import deepcopy
+    legacy=RealizationDocument.objects.create(organization=original.organization,party=original.party,invoice=original.invoice,date=original.date,year=original.year,kind=original.kind,data=deepcopy(original.data))
+    self.assertEqual(self.post("/realizations",dict(expected_revision=self.rev(),draft=str(legacy.pk),document=self.doc(invoice=iid))).status_code,201)
     self.assertEqual(self.prepare(i).status_code,201)
-    r=self.prepare(self.make(invoice=invoice.json()["id"]))
-    self.assertEqual(r.status_code,409)
+    r=self.prepare(str(legacy.pk))
+    self.assertEqual((r.status_code,r.json()["error"]),(409,"invoice_already_linked"))
     self.assertEqual(Movement.objects.count(),0)
+
+ def test_invoice_link_filter_and_relink_scope(self):
+    from .finance import create_invoice
+    invdata=dict(number=15,date="2026-12-22",due="2026-12-29",vat="none",contract="Договор 1",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000)])
+    invoice=self.post("/invoices",dict(expected_revision=self.rev(),party=str(self.pa.pk),**invdata))
+    self.assertEqual(invoice.status_code,201,invoice.content)
+    iid=invoice.json()["id"]
+    unlinked=self.make()
+    linked=self.make(invoice=iid)
+    def get(**params):return self.c.get(self.base+"/realizations",params,secure=True)
+    response=get(invoice=iid)
+    self.assertEqual(response.status_code,200)
+    self.assertEqual((response.json()["count"],[r["id"] for r in response.json()["rows"]]),(1,[linked]))
+    self.assertEqual(get(invoice=iid,kind="upd2").json()["count"],0)
+    self.assertEqual(get(invoice=str(uuid4())).status_code,404)
+    self.assertEqual(get(invoice="bad").status_code,400)
+    foreign=create_invoice(self.ob,dict(party=str(self.pb.pk),**invdata))["id"]
+    self.assertEqual(get(invoice=foreign).status_code,404)
+    rev=self.rev()
+    r=self.post("/realizations",dict(expected_revision=rev,draft=unlinked,document=self.doc(invoice=iid)))
+    self.assertEqual((r.status_code,r.json()["error"]),(409,"invoice_already_linked"))
+    self.assertEqual(self.rev(),rev)
+    self.assertIsNone(RealizationDocument.objects.get(pk=unlinked).invoice_id)
+    for changes in (dict(contract="Другой договор"),dict(vat="22"),dict(lines=[dict(name="Монтаж",unit="усл",qty=231,price=395000,kind="service")])):
+        mismatch=self.post("/realizations",dict(expected_revision=rev,draft=linked,document=self.doc(invoice=iid,**changes)))
+        self.assertEqual((mismatch.status_code,mismatch.json().get("error")),(409,"invoice_mismatch"))
+    self.assertEqual(self.rev(),rev)
+    self.assertEqual(self.prepare(linked).status_code,201)
+    prepared=get(invoice=iid).json()
+    self.assertEqual((prepared["count"],prepared["rows"][0]["id"],prepared["rows"][0]["status"]),(1,linked,"prepared"))
+    rev=self.rev()
+    duplicate=self.post("/realizations",dict(expected_revision=rev,draft=None,document=self.doc(invoice=iid)))
+    self.assertEqual((duplicate.status_code,duplicate.json().get("error")),(409,"invoice_already_linked"))
+    self.assertEqual(self.rev(),rev)
+    self.c.force_login(self.b);self.c.get("/api/v1/session",secure=True)
+    self.assertEqual(get(invoice=iid).status_code,404)
+    Membership.objects.create(user=self.b,organization=self.oa,role="viewer")
+    self.assertEqual(get(invoice=iid).status_code,200)
+    self.assertEqual(self.post("/realizations",dict(expected_revision=rev,draft=None,document=self.doc(invoice=iid))).status_code,403)
+    self.assertEqual(Movement.objects.count(),0)
+
+ def test_direct_invoice_link_keeps_existing_finance_exact(self):
+    invoice=self.post("/invoices",dict(expected_revision=self.rev(),party=str(self.pa.pk),number=16,date="2026-12-22",due="2026-12-29",vat="none",contract="Договор 1",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000)]))
+    self.assertEqual(invoice.status_code,201,invoice.content)
+    iid=invoice.json()["id"]
+    for kind,value in (("sale",90850),("pay",30000)):
+        movement=self.post("/movements",dict(expected_revision=self.rev(),party=str(self.pa.pk),invoice=iid,kind=kind,date="2026-12-22",value=value,contract="Договор 1",reference="Синтетическое "+kind))
+        self.assertEqual(movement.status_code,201,movement.content)
+    def finance():
+        invoice=self.c.get(self.base+"/invoices/"+iid,secure=True).json()
+        statement=self.c.get(self.base+"/parties/"+str(self.pa.pk)+"/statement",{"from":"2026-12-01","to":"2026-12-29"},secure=True).json()
+        return (tuple(invoice[k] for k in ("total","due","sold","paid")),
+                {k:statement[k] for k in ("start","debit","credit","end","count","rows")},
+                list(Movement.objects.order_by("pk").values()))
+    before=finance()
+    self.assertEqual(before[0],(90850,60850,90850,30000))
+    self.assertEqual(len(before[2]),2)
+    key=uuid4();payload=dict(expected_revision=self.rev(),draft=None,document=self.doc(invoice=iid))
+    made=self.post("/realizations",payload,key)
+    self.assertEqual(made.status_code,201,made.content)
+    self.assertEqual(finance(),before)
+    self.assertEqual(self.post("/realizations",payload,key).json(),made.json())
+    retry=self.post("/realizations",dict(expected_revision=self.rev(),draft=None,document=self.doc(invoice=iid)))
+    self.assertEqual((retry.status_code,retry.json().get("error")),(409,"invoice_already_linked"))
+    self.assertEqual(finance(),before)
+    self.assertEqual(self.prepare(made.json()["id"]).status_code,201)
+    self.assertEqual(finance(),before)
 
  def test_workspace_revocation_during_pdf(self):
     from django.test import override_settings
@@ -104,6 +188,29 @@ class Realizations(TestCase):
     j=self.make(number=13,contract="Уточнение отдельного документа")
     self.assertEqual(self.prepare(j).status_code,201)
     self.assertEqual(RealizationDocument.objects.get(pk=i).number,12)
+    self.assertEqual(Movement.objects.count(),0)
+
+ def test_discard_rechecks_committed_session_and_actor(self):
+    from django.test import RequestFactory
+    from django.contrib.sessions.models import Session
+    from .models import PasskeyAccount,Passkey,Operation
+    from .realization import discard
+    draft=self.make();payload={"expected_revision":self.rev(),"draft":draft};rev=self.rev()
+    def cached(actor):
+        kwargs={} if actor is None else {"HTTP_X_MINI_ACTOR":actor}
+        req=RequestFactory().post(self.base+"/realizations/discard",payload,content_type="application/json",secure=True,HTTP_IDEMPOTENCY_KEY=str(uuid4()),**kwargs)
+        req.user=self.a;req.session=self.c.session;req.session.get("_auth_user_id");return req
+    for actor in (None,str(self.b.pk)):
+        self.assertEqual(discard(cached(actor),self.oa.pk).status_code,401)
+    req=cached(str(self.a.pk));Session.objects.filter(session_key=req.session.session_key).delete()
+    self.assertEqual(discard(req,self.oa.pk).status_code,401)
+    self.c.force_login(self.a)
+    acc=PasskeyAccount.objects.create(user=self.a);key=Passkey.objects.create(account=acc,credential_id=b"synth",public_key=b"synth",label="test")
+    session=self.c.session;session["mini_passkey_id"]=str(key.pk);session.save()
+    req=cached(str(self.a.pk));Passkey.objects.filter(pk=key.pk).update(revoked=True)
+    self.assertEqual(discard(req,self.oa.pk).status_code,401)
+    self.assertTrue(RealizationDocument.objects.filter(pk=draft).exists())
+    self.assertEqual(self.rev(),rev);self.assertEqual(Operation.objects.count(),1)
     self.assertEqual(Movement.objects.count(),0)
 
  def test_vat_by_event_date_and_transfer_validation(self):

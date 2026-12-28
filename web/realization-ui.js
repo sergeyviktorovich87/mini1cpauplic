@@ -24,18 +24,80 @@ async function realWrite(s,path,data){
 function realTitle(r){return (realLabels[r.data.kind]||"Документ")+(r.number!==null&&r.number!==undefined?" № "+r.number:r.data.number?" № "+r.data.number:" · без номера")}
 function realBadge(r){return chip(r.status==="prepared"?"Подготовлен":"Черновик",r.status==="prepared"?"wait":"neutral")}
 function renderRealizations(content,data){
- const action=canWrite()&&orgProfileReady===true?primary("Новый документ",realNew):null;
+ const action=canWrite()&&orgProfileReady===true?primary("Новый документ",()=>realNew()):null;
  const tabs=el("div",{class:"real-tabs",role:"group","aria-label":"Вид реализации"},[["all","Все"],["upd2","УПД"],["act","Акты"]].map(([value,label])=>el("button",{type:"button",class:statusFilter===value?"on":"","aria-pressed":String(statusFilter===value),click:()=>{if(!navigationAllowed())return;statusFilter=value;page=1;run(load)}},label)));
- const rows=data.rows.map(r=>el("button",{type:"button",class:"real-row","aria-label":"Открыть "+realTitle(r),click:()=>{if(navigationAllowed())run(()=>realDetail(r.id))}},icon("doc"),
-  el("div",{class:"real-row-name"},el("b",{},realTitle(r)),el("span",{},(r.party_name||"Без названия")+" · "+realType(r.data))),
-  el("div",{class:"real-row-meta"},el("span",{},shortDate(r.data.date)),realBadge(r)),el("b",{class:"mini-amount real-row-amount"},displayMoney(r.data.total)),icon("right")));
+ const scope=realScope();
+ const rows=data.rows.map(r=>{
+  const row=el("button",{type:"button",class:"real-row","aria-label":"Открыть "+realTitle(r),click:()=>{if(navigationAllowed())run(()=>realDetail(r.id))}},icon("doc"),
+   el("div",{class:"real-row-name"},el("b",{},realTitle(r)),el("span",{},(r.party_name||"Без названия")+" · "+realType(r.data))),
+   el("div",{class:"real-row-meta"},el("span",{},shortDate(r.data.date)),realBadge(r)),el("b",{class:"mini-amount real-row-amount"},displayMoney(r.data.total)),icon("right"));
+  return r.status==="draft"&&org.role==="owner"?el("div",{class:"real-row-shell"},row,el("button",{type:"button",class:"mini-icon","aria-label":"Удалить "+realTitle(r),title:"Удалить черновик",click:()=>realDiscard(r,scope)},realTrashIcon())):row;
+ });
  content.replaceChildren(...[header("Реализация",documentCount(data.count),action),readinessWarning(),tabs,el("section",{class:"real-list"},rows.length?rows:el("div",{class:"mini-empty"},icon("doc"),el("b",{},"Нет документов"),text(canWrite()?"Создайте первый документ.":"Нет данных по этому виду."))),renderPager(data)].filter(Boolean))
 }
-function realNew(){
+function realTrashIcon(){
+ if(!document.createElementNS)return el("span",{"aria-hidden":"true"},"×");
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");
+ for(const [k,v] of Object.entries({viewBox:"0 0 24 24",width:"20",height:"20",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"}))svg.setAttribute(k,v);
+ p.setAttribute("d","M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7");svg.append(p);return svg
+}
+function realDiscard(r,scope){
+ if(!navigationAllowed()||!realCurrent(scope)||org.role!=="owner"||r.status!=="draft")return;
+ if(!window.confirm("Удалить черновик «"+realTitle(r)+"» · "+(r.party_name||"Без названия")+" · "+r.data.date+(r.number==null&&!r.data.number?" · ID "+r.id.slice(0,8):"")+"? Подготовленные документы и финансовые операции не затрагиваются."))return;
+ return run(()=>realWrite(scope,"realizations/discard",{draft:r.id}))
+}
+async function realFromInvoice(id){
  if(!navigationAllowed()||!canWrite()||orgProfileReady!==true)return;
+ const origin=realScope();
+ await goto("realizations");
+ const s=realScope();
+ if(!navigationAllowed()||!realCurrent(s)||!canWrite()||orgProfileReady!==true||s.actor!==origin.actor||s.appearanceScope!==origin.appearanceScope||s.id!==origin.id||s.role!==origin.role)return;
+ let launch=null,existingChoices=null;
+ await run(async()=>{
+  const existing=await realFetch(s,"realizations?invoice="+encodeURIComponent(id));
+  if(!existing)return;
+  if(existing.count===1&&existing.rows.length===1){await realDetail(existing.rows[0].id);return}
+  if(existing.count!==0||existing.rows.length!==0){
+   if(existing.count===existing.rows.length&&existing.rows.length>1)existingChoices=existing.rows;
+   else alert("Со счётом связано несколько документов. Выберите нужный в разделе Реализация.");
+   return
+  }
+  const inv=await realFetch(s,"invoices/"+encodeURIComponent(id));
+  if(!inv)return;
+  if(inv.id!==id||inv.status!=="issued"){alert("Счёт больше не актуален.");return}
+  launch={s,inv};
+ });
+ if(!navigationAllowed()||!realCurrent(s))return;
+ if(launch)realNew(launch);
+ else if(existingChoices){
+  // Legacy duplicates require an explicit choice, never create another.
+  const prefixes=existingChoices.map(r=>r.id.slice(0,8));
+  actionMenu("Документы по счёту",existingChoices.map(r=>{
+   const prefix=r.id.slice(0,8),idLabel=prefixes.filter(p=>p===prefix).length>1?r.id:prefix;
+   return [realTitle(r)+" · "+shortDate(r.data.date)+" · "+(r.status==="prepared"?"Подготовлен":"Черновик")+" · ID "+idLabel,()=>{if(navigationAllowed()&&realCurrent(s))run(()=>realDetail(r.id))},"doc"]
+  }));
+ }
+}
+const confirmInvoiceAct=()=>window.confirm("Подтвердите: все позиции счёта — выполненные работы или услуги. Если это не так, выберите УПД или оформите отдельный документ.");
+function realNew(source=null){
+ if(!navigationAllowed()||!canWrite()||orgProfileReady!==true||source&&!realCurrent(source.s))return;
  let dialog;const choices=[["upd2","УПД","Продажа товара · статус 2"],["act","Акт выполненных работ","Оказание услуг"]];
- dialog=modal("Новый документ",el("div",{class:"real-choices"},choices.map(([kind,name,desc])=>el("button",{class:"real-choice",type:"button",click:()=>{if(!navigationAllowed())return;dialog.close();run(()=>realForm(kind))}},icon("doc"),el("div",{},el("b",{},name),text(desc)),icon("right")))));
+ dialog=modal(source?"Создать на основании":"Новый документ",el("div",{class:"real-choices"},choices.map(([kind,name,desc])=>el("button",{class:"real-choice",type:"button",click:()=>{
+  if(!navigationAllowed()||source&&!realCurrent(source.s))return;
+  if(source&&kind==="act"&&!confirmInvoiceAct())return;
+  dialog.close();
+  run(async()=>{
+   if(source){
+    if(!await session())return;
+    if(!realCurrent(source.s)||!canWrite()){if(!document.hidden&&!foregroundCheck&&!foregroundGate)realHide();return}
+   }
+   await realForm(kind,source?realInvoicePrefill(kind,source.inv):null)
+  })
+ }},icon("doc"),el("div",{},el("b",{},name),text(desc)),icon("right")))));
  dialog.classList.add("real-new-dialog");
+}
+function realInvoicePrefill(kind,inv){
+ return {status:"draft",party_name:inv.buyer.name,data:{...realDocDefaults(kind),party:inv.party,invoice:inv.id,invoice_reference:{number:inv.number,date:inv.date},contract:inv.contract,vat:inv.vat,lines:inv.lines.map(l=>({...l,kind:kind==="act"?"service":""}))}}
 }
 function realField(label,name,value="",type="text",required=false,maxlength=null){
  if(maxlength===null&&["qty","price","number"].includes(name))maxlength=name==="number"?8:16;
@@ -56,14 +118,14 @@ async function realDetail(id){
   prepared&&r.paper_ready&&canWrite()?button("Скачать форму для подписи",()=>run(()=>downloadPDF("realizations/"+id+"/paper",r.revision,"realization-paper-"+d.kind+"-"+d.date.slice(0,4)+"-"+r.number+".pdf")),true):canWrite()?button("Подготовить печатную форму",()=>{if(navigationAllowed()&&window.confirm("Зафиксировать форму для ручной подписи? Это не подписанный документ и не подтверждение приёмки. Если изменится год составления, проверьте нумерацию до подписания."))run(async()=>{try{await realWrite(s,"realizations/paper",{document:id})}catch(e){if(e.code==="paper_number_year_review_required"){alert("Год номера отличается от текущего. Проверьте нумерацию и дату составления перед печатью.");return}if(e.code==="paper_party_details_required"){alert("Для печатной формы нужны полные реквизиты сторон в подготовленном документе.");return}throw e}})},true):null,
   prepared?button("Скачать PDF проекта",()=>run(()=>downloadPDF("realizations/"+id+"/preview",r.revision,"realization-preview-"+r.number+".pdf")),true):canWrite()?button("Подготовить документ",()=>{if(!navigationAllowed())return;if(window.confirm("Зафиксировать проект? После этого исходные данные изменять нельзя. Документ останется неподписанным."))run(()=>realWrite(s,"realizations/prepare",{draft:id}))},true):null,
   !prepared&&canWrite()?button("Редактировать",()=>{if(navigationAllowed())run(()=>realForm(d.kind,r))}):null,
-  !prepared&&org.role==="owner"?button("Удалить черновик",()=>{if(navigationAllowed()&&window.confirm("Удалить только этот черновик?"))run(()=>realWrite(s,"realizations/discard",{draft:id}))}):null);
+  !prepared&&org.role==="owner"?button("Удалить черновик",()=>realDiscard(r,s)):null);
  open(realTitle(r),el("div",{class:"detail-stack real-details"},details,panel(el("h2",{},"Позиции"),lineRows),actions),d.kind==="upd2"?"Первичный документ, не счёт-фактура":"Оказание услуг",null,false)
 }
 async function realForm(kind,record=null){
  if(!canWrite()||orgProfileReady!==true)return;
  const s=realScope(),d=record?.data||realDocDefaults(kind);
  if(!["act","upd2"].includes(kind)||d.kind!==kind||record&&record.status!=="draft")return;
- let buyer=d.party?{id:d.party,name:record?.party_name||""}:null,linked=d.invoice?{id:d.invoice,...d.invoice_reference}:null,dirty=false;
+ let buyer=d.party?{id:d.party,name:record?.party_name||""}:null,linked=d.invoice?{id:d.invoice,...d.invoice_reference}:null,dirty=!!record&&!record.id;
  const formNode=el("form",{class:"real-form",submit:e=>{e.preventDefault();if(!navigationAllowed())return;run(async()=>{const payload=collect();await realWrite(s,"realizations",{draft:record?.id||null,document:payload})})}});
  const buyerLabel=el("span",{},buyer?.name||"Выбрать контрагента"),invoiceLabel=el("p",{class:"real-invoice-label"},""),amount=el("b",{class:"mini-amount"},"0 ₽"),rows=el("div",{class:"real-line-list"});
  const changed=()=>{dirty=true;recalc()};
@@ -99,7 +161,7 @@ async function realForm(kind,record=null){
  async function applyInvoice(item){
   if(!realCurrent(s))return;
   const inv=await realFetch(s,"invoices/"+encodeURIComponent(item.id));if(!inv||inv.status!=="issued")return;
-  if(kind==="act"&&!window.confirm("Подтвердите: все позиции счёта — выполненные работы или услуги. Если это не так, выберите УПД или оформите отдельный документ."))return;
+  if(kind==="act"&&!confirmInvoiceAct())return;
   linked={id:inv.id,number:inv.number,date:inv.date};buyer={id:inv.party,name:inv.buyer.name};buyerLabel.textContent=buyer.name;
   formNode.querySelector("[name=contract]").value=inv.contract;formNode.querySelector("[name=vat]").value=inv.vat;
   rows.replaceChildren();for(const line of inv.lines)addLine({...line,kind:kind==="act"?"service":""});syncLinked();changed()
@@ -130,7 +192,7 @@ async function realForm(kind,record=null){
  const transfer=kind==="upd2"?el("section",{class:"panel real-form-panel"},el("h2",{},"Передача товара"),text("Данные приёмки не подставляются автоматически. Неизвестного ответственного покупателя можно вписать на бумаге."),el("div",{class:"real-form-grid"},Object.entries(realTransferLabels).map(([k,label])=>realField(label,k,d.transfer?.[k]||"",k==="received_date"?"date":"text",false,190)))):null;
  formNode.append(...[meta,el("section",{class:"panel real-form-panel"},el("h2",{},"Позиции"),el("div",{class:"real-form-choices"},pick,add),rows,el("div",{class:"real-form-total"},el("span",{},"Итого"),amount)),transfer,sign,el("div",{class:"real-actions"},el("button",{type:"submit",class:"btn primary"},"Сохранить черновик"))].filter(Boolean));
  if(!realCurrent(s))return;
- open(record?realTitle(record):kind==="act"?"Новый акт":"Новый УПД-2",formNode,kind==="act"?"Работы и услуги":"Первичный передаточный документ, не счёт-фактура",null,false);
+ open(record?.id?realTitle(record):kind==="act"?"Новый акт":"Новый УПД-2",formNode,kind==="act"?"Работы и услуги":"Первичный передаточный документ, не счёт-фактура",null,false);
  for(const l of d.lines)addLine(l);syncLinked();recalc();formNode.addEventListener("input",changed);formNode.addEventListener("change",changed);activeDirty=()=>dirty;
 }
 function realLookup(scope,type,choose,kind=null,restored=null){

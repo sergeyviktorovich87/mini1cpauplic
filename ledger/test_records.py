@@ -14,7 +14,7 @@ class Records(TestCase):
         self.csrf=self.c.cookies["csrftoken"].value
         self.base=f"/api/v1/orgs/{self.oa.id}"
     def post(self,path,data,key=None):
-        return self.c.post(self.base+path,data,content_type="application/json",secure=True,HTTP_ORIGIN="https://testserver",HTTP_X_CSRFTOKEN=self.csrf,HTTP_IDEMPOTENCY_KEY=str(key or uuid4()))
+        return self.c.post(self.base+path,data,content_type="application/json",secure=True,HTTP_ORIGIN="https://testserver",HTTP_X_CSRFTOKEN=self.csrf,HTTP_IDEMPOTENCY_KEY=str(key or uuid4()),HTTP_X_MINI_ACTOR=str(self.a.pk))
     def profile(self,**changes):
         return OrganizationProfile.objects.get(organization=self.oa).data|changes
     def buyer(self,**changes):
@@ -94,6 +94,61 @@ class Records(TestCase):
         self.assertEqual(Invoice.objects.count(),1);self.assertEqual(Invoice.objects.get().number,2)
         self.assertEqual(self.c.get(self.base+"/drafts",secure=True).json()["count"],0)
         self.assertEqual(self.post("/drafts",{"expected_revision":3,"draft":dr,"invoice":self.inv(number=3)}).status_code,409)
+    def test_discard_draft_only_and_idempotent(self):
+        issued=self.post("/drafts",{"expected_revision":0,"draft":None,"invoice":self.inv()}).json()["id"]
+        invoice=self.post("/drafts/issue",{"expected_revision":1,"draft":issued}).json()["id"]
+        draft=self.post("/drafts",{"expected_revision":2,"draft":None,"invoice":self.inv(number=2)}).json()["id"]
+        foreign=InvoiceDraft.objects.create(organization=self.ob,party=self.pb,data=self.inv(party=str(self.pb.pk)))
+        from .models import Operation,Organization
+        def state():return (list(Invoice.objects.values()),list(InvoiceSnapshot.objects.values()),list(Movement.objects.values()))
+        before=state()
+        for target,code in ((issued,409),(invoice,404),(str(foreign.id),404)):
+            r=self.post("/drafts/discard",{"expected_revision":3,"draft":target});self.assertEqual(r.status_code,code,r.content)
+        self.assertEqual(self.post("/drafts/discard",{"expected_revision":2,"draft":draft}).status_code,409)
+        Membership.objects.filter(user=self.a,organization=self.oa).update(role="viewer")
+        self.assertEqual(self.post("/drafts/discard",{"expected_revision":3,"draft":draft}).status_code,403)
+        Membership.objects.filter(user=self.a,organization=self.oa).update(role="editor")
+        payload={"expected_revision":3,"draft":draft};key=uuid4()
+        r=self.post("/drafts/discard",payload,key);self.assertEqual(r.status_code,201,r.content)
+        replay=self.post("/drafts/discard",payload,key);self.assertEqual((replay.status_code,replay.json()),(200,r.json()))
+        self.assertEqual(self.post("/drafts/discard",{"expected_revision":4,"draft":draft}).status_code,404)
+        self.assertEqual(Organization.objects.get(pk=self.oa.pk).revision,4)
+        self.assertEqual(Operation.objects.filter(organization=self.oa).count(),4)
+        self.assertFalse(InvoiceDraft.objects.filter(pk=draft).exists())
+        self.assertTrue(InvoiceDraft.objects.filter(pk=issued,issued_invoice_id=invoice).exists())
+        self.assertTrue(InvoiceDraft.objects.filter(pk=foreign.pk).exists())
+        self.assertEqual(state(),before)
+        self.assertEqual(self.post("/drafts",{"expected_revision":4,"draft":None,"invoice":self.inv(number=2)}).status_code,201)
+
+    def test_discard_rechecks_committed_session_and_actor(self):
+        from django.test import RequestFactory
+        from django.contrib.sessions.models import Session
+        from .models import PasskeyAccount,Passkey,Operation,Organization
+        from .drafts import discard
+        draft=self.post("/drafts",{"expected_revision":0,"draft":None,"invoice":self.inv()}).json()["id"]
+        payload={"expected_revision":1,"draft":draft}
+        def cached_request(actor):
+            kwargs={} if actor is None else {"HTTP_X_MINI_ACTOR":actor}
+            req=RequestFactory().post(self.base+"/drafts/discard",payload,content_type="application/json",secure=True,HTTP_IDEMPOTENCY_KEY=str(uuid4()),**kwargs)
+            req.user=self.a;req.session=self.c.session
+            # Force loaded session dict to model the already-run middleware.
+            req.session.get("_auth_user_id")
+            return req
+        for actor in (None,str(self.b.pk)):
+            self.assertEqual(discard(cached_request(actor),self.oa.pk).status_code,401)
+        req=cached_request(str(self.a.pk))
+        Session.objects.filter(session_key=req.session.session_key).delete()
+        self.assertEqual(discard(req,self.oa.pk).status_code,401)
+        self.c.force_login(self.a)
+        account=PasskeyAccount.objects.create(user=self.a)
+        key=Passkey.objects.create(account=account,credential_id=b"synth",public_key=b"synthetic",label="test")
+        session=self.c.session;session["mini_passkey_id"]=str(key.pk);session.save()
+        req=cached_request(str(self.a.pk));Passkey.objects.filter(pk=key.pk).update(revoked=True)
+        self.assertEqual(discard(req,self.oa.pk).status_code,401)
+        self.assertTrue(InvoiceDraft.objects.filter(pk=draft).exists())
+        self.assertEqual(Organization.objects.get(pk=self.oa.pk).revision,1)
+        self.assertEqual(Operation.objects.filter(organization=self.oa).count(),1)
+
     def test_profile_required_and_scope(self):
         OrganizationProfile.objects.filter(organization=self.oa).delete()
         self.assertEqual(self.post("/invoices",{"expected_revision":0,**self.inv()}).status_code,409)

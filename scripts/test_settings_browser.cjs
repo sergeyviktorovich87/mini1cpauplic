@@ -18,7 +18,7 @@ if(engine===chromium)options.args=['--no-sandbox'];
  const after=await d.locator('.settings-entry').boundingBox();assert.ok(Math.abs(after.y-fixed.y)<=1);
  await b('Настройки',d).click();await h('Настройки');
  const installedVersion=await p.evaluate(async()=>{const r=await fetch('/healthz',{cache:'no-store'});return (await r.json()).version});
- assert.equal(installedVersion,'0.1.1-alpha28');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
+ assert.equal(installedVersion,'0.1.1-alpha29');assert.equal(await p.locator('.settings-version').textContent(),'Версия '+installedVersion);
  assert.equal(await b('Сотрудники и доступ').count(),0);assert.equal(await b('Организации и аккаунт').count(),0);assert.equal(await b('Управление платформой').count(),0);assert.equal(await b('Обновления').count(),0);
  await b('Реквизиты организации').click();await h('Реквизиты');
  const field=p.getByLabel('Наименование',{exact:true});await field.fill('Unsaved synthetic organization');

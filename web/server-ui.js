@@ -608,7 +608,7 @@ async function signout(actor=user?.actor){
  }
 }
 function disable(v){app.querySelectorAll("button,input,select,textarea").forEach(n=>{if(v){if(!n.disabled){n.dataset.busy="1";n.disabled=true}}else if(n.dataset.busy){n.disabled=false;delete n.dataset.busy}})}
-async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",duplicate_movement:"Такая операция уже существует.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
+async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
 async function load(){
  snapshot=null;closeDialogs();resetEditor();if(tab==="profile")settingsMode="child";else settingsMode=null;
  const requested={actor:user?.actor,id:org?.id,role:org?.role,tab,month,query,status:statusFilter,page};
@@ -663,15 +663,16 @@ async function sendPending(){
  }
  pending=null;resetEditor();
  if(p.path.endsWith("/drafts")){tab="drafts";page=1;month=p.body.invoice.date.slice(0,7);query="";statusFilter="all"}
+ else if(p.path.endsWith("/drafts/discard")){tab="drafts";page=1}
  else if(p.path.endsWith("/drafts/issue")){tab="invoices";page=1;query="";statusFilter="all"}
  else if(p.path.includes("/realizations")){tab="realizations";page=1;query="";statusFilter="all"}
- snapshot=null;try{await load();alert("Сохранено")}catch{app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
+ snapshot=null;try{await load();alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")}catch{app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
 }
 function renderPending(){app.replaceChildren(panel(el("h2",{},"Результат операции неизвестен"),text("Ответ сервера потерян. Не создавайте новую операцию. Повтор проверки отправит тот же запрос без дублирования."),button("Повторить тот же запрос",()=>run(sendPending),true),text("Если закрыть приложение, сначала проверьте список операций после нового входа.")))}
 const HEADS={realizations:"Реализация",home:"Главная",invoices:"Счета",drafts:"Счета",buyers:"Контрагенты",catalog:"Номенклатура",profile:"Реквизиты","statement-documents":"Акты сверки"};
 const NAV=[["home","Главная","home"],["invoices","Счета","doc"],["realizations","Реализация","doc"],["statement-documents","Акты сверки","balance"],["buyers","Контрагенты","people"],["catalog","Номенклатура","box"]];
 const ROLE={owner:"Владелец",editor:"Редактор",viewer:"Просмотр"};
-const ICONS={eye:"M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",eyeoff:"m3 3 18 18M10.6 6.1 12 6c6.3 0 10 6 10 6a17 17 0 0 1-3.4 3.8M6.1 7.8C3.5 9.5 2 12 2 12s3.7 6 10 6c1 0 2-.1 2.9-.5",fingerprint:"M4.6 8a8 8 0 0 1 14.8 0M3 11v2a19 19 0 0 1 0 3M6 17c0-3.8-1-8 3.5-10a6 6 0 0 1 8.5 5.5c0 3 0 5-1 7.5M9 21c1.3-3.5 1-5.7 1-8a2 2 0 1 1 4 0c0 4 0 6-1 9M6 20l.5-2",gear:"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z",platform:"M3 4h18v16H3zM3 10h18M7 15h4",photo:"M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M15 8h.01",palette:"M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a6 6 0 0 0 0-12M7 10h.01M10 6h.01M15 7h.01",menu:"M4 6h16M4 12h16M4 18h10",back:"m15 5-7 7 7 7",close:"m6 6 12 12M18 6 6 18",right:"m9 6 6 6-6 6",down:"m6 9 6 6 6-6",plus:"M12 4v16M4 12h16",home:"m3 10 9-7 9 7M5 10v11h5v-7h4v7h5V10",doc:"M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h8",draft:"M5 3h14v18H5zM8 8h8M8 12h8M8 16h5",people:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a4 4 0 0 1 0 7M18 15a5 5 0 0 1 4 5v1",box:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",balance:"M3 7h18M12 3v18M7 21h10M6 7l-4 8h8zM18 7l-4 8h8z",bank:"M3 9 12 3l9 6H3ZM5 11v7m5-7v7m5-7v7m5-7v7M3 21h18M3 18h18",shield:"m12 2 8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6zM8 12l3 3 5-6",logout:"M10 3H4v18h6M10 12h12l-5-5m5 5-5 5",dots:"M5 12h.01M12 12h.01M19 12h.01",search:"M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 6 6",filter:"M4 6h16M7 12h10M10 18h4",refresh:"M20 11a8 8 0 1 0-2 6M20 5v6h-6",check:"m5 12 4 4L19 6",calendar:"M4 5h16v16H4zM8 3v4M16 3v4M4 10h16"};
+const ICONS={trash:"M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7",eye:"M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",eyeoff:"m3 3 18 18M10.6 6.1 12 6c6.3 0 10 6 10 6a17 17 0 0 1-3.4 3.8M6.1 7.8C3.5 9.5 2 12 2 12s3.7 6 10 6c1 0 2-.1 2.9-.5",fingerprint:"M4.6 8a8 8 0 0 1 14.8 0M3 11v2a19 19 0 0 1 0 3M6 17c0-3.8-1-8 3.5-10a6 6 0 0 1 8.5 5.5c0 3 0 5-1 7.5M9 21c1.3-3.5 1-5.7 1-8a2 2 0 1 1 4 0c0 4 0 6-1 9M6 20l.5-2",gear:"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z",platform:"M3 4h18v16H3zM3 10h18M7 15h4",photo:"M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M15 8h.01",palette:"M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a6 6 0 0 0 0-12M7 10h.01M10 6h.01M15 7h.01",menu:"M4 6h16M4 12h16M4 18h10",back:"m15 5-7 7 7 7",close:"m6 6 12 12M18 6 6 18",right:"m9 6 6 6-6 6",down:"m6 9 6 6 6-6",plus:"M12 4v16M4 12h16",home:"m3 10 9-7 9 7M5 10v11h5v-7h4v7h5V10",doc:"M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h8",draft:"M5 3h14v18H5zM8 8h8M8 12h8M8 16h5",people:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a4 4 0 0 1 0 7M18 15a5 5 0 0 1 4 5v1",box:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",balance:"M3 7h18M12 3v18M7 21h10M6 7l-4 8h8zM18 7l-4 8h8z",bank:"M3 9 12 3l9 6H3ZM5 11v7m5-7v7m5-7v7m5-7v7M3 21h18M3 18h18",shield:"m12 2 8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6zM8 12l3 3 5-6",logout:"M10 3H4v18h6M10 12h12l-5-5m5 5-5 5",dots:"M5 12h.01M12 12h.01M19 12h.01",search:"M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 6 6",filter:"M4 6h16M7 12h10M10 18h4",refresh:"M20 11a8 8 0 1 0-2 6M20 5v6h-6",check:"m5 12 4 4L19 6",calendar:"M4 5h16v16H4zM8 3v4M16 3v4M4 10h16"};
 function icon(k){
  if(!document.createElementNS)return el("span",{"aria-hidden":"true"},({home:"⌂",plus:"+",back:"‹",right:"›",dots:"…",menu:"☰",close:"×"})[k]||"");
  const s=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");
@@ -839,7 +840,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha28"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha29"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -893,6 +894,19 @@ function open(label,content,desc="",action=null,track=true){
  if(track){const forms=main.querySelectorAll("form");if(forms.length){let changed=false;for(const f of forms){f.addEventListener("input",()=>{changed=true});f.addEventListener("change",()=>{changed=true})}activeDirty=()=>changed}}
  syncShell();window.scrollTo?.(0,0);focusHeading()
 }
+function discardInvoiceDraft(r){
+ if(!navigationAllowed()||!canWrite()||tab!=="drafts"||!r?.id||!r.data)return;
+ const scope={actor:user?.actor,id:org?.id,role:org?.role,revision:snapshot?.revision};
+ const current=()=>user?.actor===scope.actor&&org?.id===scope.id&&org?.role===scope.role&&snapshot?.revision===scope.revision&&org?.revision===scope.revision&&tab==="drafts"&&canWrite()&&!document.hidden&&!foregroundCheck&&!foregroundGate;
+ if(!current())return;
+ const label="Черновик № "+r.data.number+" · "+(r.buyer||"Без названия");
+ if(!window.confirm("Удалить "+label+"?"+(isDirty()?" Несохранённые изменения также будут потеряны.":"")+" Выставленные счета не затрагиваются."))return;
+ return run(async()=>{
+  if(!await session())return;
+  if(!current())throw new ApiError(409,"revision_conflict");
+  await write("drafts/discard",{draft:r.id},scope.revision)
+ })
+}
 function invoiceRow(r,selectedId=null){
  const isDraft=tab==="drafts"&&r.data;
  const name=isDraft?(r.buyer||"Черновик № "+r.data.number):r.buyer, no=isDraft?r.data.number:r.number,d=isDraft?r.data.date:r.date;
@@ -900,8 +914,9 @@ function invoiceRow(r,selectedId=null){
  const info=el("div",{class:"doc-name"},el("b",{},name||"Без названия"),el("span",{},"№ "+no+" · "+compactDate(d)));
  const tail=el("div",{class:"doc-tail"},money===null?null:el("b",{class:"mini-amount"},displayMoney(money)),isDraft?chip("Черновик"):docStatus(r));
  const inner=[el("div",{class:"doc-id"},el("b",{},"№ "+no),el("span",{},compactDate(d))),info,tail,el("div",{class:"doc-date"},isDraft?"—":compactDate(r.payment_due)),el("div",{class:"doc-state"},isDraft?chip("Черновик"):docStatus(r)),icon("right")];
- if(isDraft&&(!canWrite()||orgProfileReady!==true))return el("div",{class:"doc-row read-only"},inner);
- return el("button",{type:"button",class:"doc-row"+(selectedId===r.id?" selected":""),"aria-current":selectedId===r.id?"true":null,click:()=>{if(!navigationAllowed()||!mayLeave())return;run(()=>isDraft?invoiceForm(r):invoiceDetail(r.id))},"aria-label":(isDraft?"Открыть черновик № ":"Открыть счёт № ")+no},inner)
+ const row=isDraft&&(!canWrite()||orgProfileReady!==true)?el("div",{class:"doc-row read-only"},inner):el("button",{type:"button",class:"doc-row"+(selectedId===r.id?" selected":""),"aria-current":selectedId===r.id?"true":null,click:()=>{if(!navigationAllowed()||!mayLeave())return;run(()=>isDraft?invoiceForm(r):invoiceDetail(r.id))},"aria-label":(isDraft?"Открыть черновик № ":"Открыть счёт № ")+no},inner);
+ if(isDraft&&canWrite())return el("div",{class:"draft-row-shell"},row,icoButton("Удалить черновик № "+no,"trash",()=>discardInvoiceDraft(r)));
+ return row
 }
 function invoiceRows(data,selectedId=null){
  return el("section",{class:"panel doc-list"},el("div",{class:"doc-head"},["Документ","Контрагент","Сумма","Срок оплаты","Статус",""].map(v=>el("span",{},v))),data.rows.length?data.rows.map(r=>invoiceRow(r,selectedId)):el("div",{class:"mini-empty"},icon("doc"),el("b",{},"Пока нет записей"),text(canWrite()?"Измените фильтр или добавьте первый документ.":"Нет документов по выбранным условиям.")))
@@ -1561,7 +1576,7 @@ async function invoiceForm(draft){
  d.lines.forEach(add);
  const date=field("Дата",input("date",d.date,"date"));
  const orgName=org.name||workspaceOrganizations().find(o=>o.id===org.id)?.name||"Текущая организация";
- const metadata=el("section",{class:"invoice-meta invoice-editor-panel","aria-labelledby":"invoice-meta-heading"},el("h2",{class:"invoice-panel-heading",id:"invoice-meta-heading"},"Реквизиты счёта"),
+ const metadata=el("section",{class:"invoice-meta invoice-editor-panel","aria-labelledby":"invoice-meta-heading"},draft?el("div",{class:"invoice-panel-heading invoice-position-heading"},el("h2",{id:"invoice-meta-heading"},"Реквизиты счёта"),icoButton("Удалить черновик","trash",()=>discardInvoiceDraft(draft))):el("h2",{class:"invoice-panel-heading",id:"invoice-meta-heading"},"Реквизиты счёта"),
   el("div",{class:"invoice-number-date"},fieldText("Номер (пусто — автоматически)","number",d.number||"",false),date),
   field("Контрагент",buyerSelect),
   el("details",{class:"buyer-search"},el("summary",{},"Найти контрагента"),el("div",{class:"searchbar"},queryInput,findButton)),
@@ -1639,6 +1654,7 @@ async function invoiceDetail(id){
  try{d=await api(base()+"invoices/"+id)}catch(e){if([403,404,409].includes(e.status))hidePriorDetail();throw e}
  if(!stillCurrent()||d.revision!==scope.revision||d.id!==id){hidePriorDetail();throw new ApiError(409,"revision_conflict")}
  const actions=[];if(canWrite()&&d.status==="issued"){
+  if(orgProfileReady===true)actions.push(["Создать на основании",()=>realFromInvoice(d.id),"doc"]);
   if(d.sold<d.total)actions.push(["Записать реализацию",()=>run(async()=>movementForm(d,"sale")),"draft"]);
   if(!d.paid&&!d.sold)actions.push(["Аннулировать счёт",()=>run(async()=>open("Аннулировать счёт",panel(text("Счёт № "+d.number+" останется в истории."),button("Подтверждаю",()=>run(()=>write("invoices/void",{invoice:d.id})),true)))),"close",true])
  }

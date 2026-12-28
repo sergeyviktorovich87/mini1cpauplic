@@ -936,3 +936,11 @@ html[data-mini-theme="dark"]:not([data-mini-accent]) .mini-content:has(>.work-su
 @media (prefers-reduced-motion:reduce){.mini-side,.drawer-inner{scroll-behavior:auto}}
 
 :is(.mini-side,.drawer-inner) .settings-entry:not(.on) svg{color:#c5d5ef}
+
+/* Keep the draft opening and destructive action separate, including touch.
+   The remove button is a sibling, never nested in the clickable document. */
+.draft-row-shell{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
+.draft-row-shell:last-child{border-bottom:0}
+.draft-row-shell>.doc-row{flex:1;min-width:0;border-bottom:0}
+.draft-row-shell>.mini-icon{flex:0 0 40px;min-height:44px}
+.doc-list:has(.draft-row-shell)>.doc-head{padding-right:46px}

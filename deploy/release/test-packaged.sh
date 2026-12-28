@@ -28,6 +28,7 @@ for test in test_backup test_classic_geometry test_realization_geometry test_dep
  esac
 done
 node scripts/test_web_client.cjs
+node scripts/test_real_discard_client.cjs
 node scripts/test_inn_lookup_ui.cjs
 node scripts/test_appearance_state.cjs
 node scripts/test_passkey_ui.cjs

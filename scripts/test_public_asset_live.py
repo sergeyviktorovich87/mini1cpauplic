@@ -8,12 +8,12 @@ assert len(sys.argv)==2
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(ROOT/'deploy/auto-update'))
 import updater as u
-OLD='0.1.1-alpha26'
-TARGET='0.1.1-alpha27'
-OLD_COMMIT='056a9129b3334fac6286e902db153b295de4f1f1'
-TARGET_COMMIT='f54e52c835f252641eec0eae9edb95a33d959b60'
-TARGET_DIGEST='48275f856a2a6c02fd6f66cc46176d0872f354dd2b53eb6266071311932fff8f'
-TARGET_RUNTIME='7f15f85507e425c162b808880cf6e54860e90ee5b7c485cbdd4f6b3c51772a7d'
+OLD='0.1.1-alpha27'
+TARGET='0.1.1-alpha28'
+OLD_COMMIT='f54e52c835f252641eec0eae9edb95a33d959b60'
+TARGET_COMMIT='0ef803aa81f787f40bd503ff9ab9e641a0b86446'
+TARGET_DIGEST='294985379da54e2d92ddca52c52cbb5189f09fbf370d1d6543bb8f5eff90e41e'
+TARGET_RUNTIME='da19a1eecbea57577ea5633fe74b37c187ce3714a0a8d1c5f4a5de5a4f4851ef'
 archive=pathlib.Path(sys.argv[1])
 assert archive.name==u.release_names(TARGET,True)[0]
 assert hashlib.sha256(archive.read_bytes()).hexdigest()==TARGET_DIGEST

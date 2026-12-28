@@ -87,6 +87,11 @@ def save_draft(org,data):
         if not r:raise Reject("not_found",404)
         if r.status!="draft":raise Reject("already_prepared",409)
     p,i,d,clean=validate(org,data["document"])
+    # The supported linkage is a full invoice, not multiple partial deliveries.
+    # Allow editing an already linked legacy draft, but never create another
+    # link, including after a lost response/reload or when relinking a draft.
+    if i and (not r or r.invoice_id!=i.pk) and RealizationDocument.objects.filter(organization=org,invoice=i).exists():
+        raise Reject("invoice_already_linked",409)
     values=dict(party=p,invoice=i,date=d,year=d.year,kind=clean["kind"],data=clean)
     if r:
         for k,v in values.items():setattr(r,k,v)
@@ -186,6 +191,10 @@ def documents(request,org_id):
         if kind not in ("all","act","upd2"):raise Reject("invalid_kind")
         q=RealizationDocument.objects.filter(organization=org).select_related("party").order_by("-date","-created_at","id")
         if kind!="all":q=q.filter(kind=kind)
+        if "invoice" in request.GET:
+            link=uuid(request.GET["invoice"])
+            if not Invoice.objects.filter(organization=org,pk=link).exists():raise Reject("not_found",404)
+            q=q.filter(invoice_id=link)
         from .dashboard import profile_flags
         return {"rows":[serialize(x) for x in q[(page-1)*100:page*100]],"page":page,"count":q.count(),**profile_flags(org)}
     return snapshot_response(request,org_id,read)
@@ -199,7 +208,20 @@ def discard_draft(org,data):
 
 @require_POST
 def discard(request,org_id):
-    return mutation(request,org_id,"realization-discard",["draft"],discard_draft,roles=("owner",))
+    from django.db import transaction,OperationalError
+    from .counterparty_lookup import fresh_session
+    from .lookup_common import LookupError
+    from .views import reply
+    # Serialize destructive operation and committed session revocation, including replay.
+    try:
+        with transaction.atomic():
+            fresh_session(request)
+            if request.headers.get("X-Mini-Actor")!=str(request.user.pk):return reply({"error":"account_changed"},401)
+            return mutation(request,org_id,"realization-discard",["draft"],discard_draft,roles=("owner",))
+    except LookupError as e:return reply({"error":e.code},e.status)
+    except OperationalError as e:
+        if "locked" not in str(e).lower():raise
+        return reply({"error":"retry"},503)
 
 @require_POST
 def finalize(request,org_id):

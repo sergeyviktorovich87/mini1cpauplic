@@ -71,6 +71,14 @@ try{
  await button("Сохранить черновик").click();await p.getByText("Номер уже занят.",{exact:true}).waitFor();
  assert.equal(await p.locator(".invoice-line input[name^=price]").inputValue(),"1234.56");
  await button("Сохранить черновик").click();await p.getByText("Сохранено",{exact:true}).waitFor();await guard("Счета");
+ // Synthetic extra drafts; deletion itself is exercised through actual PWA controls.
+ const extraDraft=async number=>{await p.evaluate(async number=>{const baseDraft=snapshot.rows.find(r=>r.data.number===1);await run(()=>write("drafts",{draft:null,invoice:{...baseDraft.data,number}}))},number);await guard("Счета")};
+ await extraDraft(99);await layout();
+ for(const width of [320,390,720,1440]){await p.setViewportSize({width,height:844});await layout();assert.equal(await button("Удалить черновик № 99").isVisible(),true)}
+ await p.setViewportSize({width:320,height:844});p.once("dialog",d=>{assert.match(d.message(),/Черновик № 99/);assert.ok(d.message().includes(buyer));return d.dismiss()});await button("Удалить черновик № 99").click();assert.equal(await button("Открыть черновик № 99").count(),1);
+ p.once("dialog",d=>d.accept());await button("Удалить черновик № 99").click();await p.getByText("Черновик удалён",{exact:true}).waitFor();assert.equal(await button("Открыть черновик № 99").count(),0);
+ await extraDraft(98);await button("Открыть черновик № 98").click();await guard("Черновик");await p.getByLabel("Номер (пусто — автоматически)",{exact:true}).fill("97");
+ p.once("dialog",d=>{assert.match(d.message(),/Черновик № 98/);assert.match(d.message(),/Несохранённые изменения/);return d.accept()});await button("Удалить черновик").click();await p.getByText("Черновик удалён",{exact:true}).waitFor();assert.equal(await button("Открыть черновик № 98").count(),0);
  await button("Открыть черновик № 1").click();await guard("Черновик");await button("Выставить сохранённый черновик").click();await guard("Счета");await screenSet("invoice-list");
  phase="invoice-detail";
  // Test exact authenticated fetch revision mismatch; no stale detail or actions shown.
