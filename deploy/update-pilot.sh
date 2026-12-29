@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Illustrated copy alpha31 -> alpha32: explicitly reviewed additive 0022 only.
+# Transparency alpha32 -> alpha33, no schema change; workspace-compatible exact graph.
 # Never touch Caddy, other services, or restore over live Mini1C data.
 set -Eeuo pipefail
 umask 077
@@ -8,16 +8,15 @@ source_dir=$(cd "$(dirname "$0")/.." && pwd)
 cd /opt/mini1c
 exec 9>/run/lock/mini1c-deploy.lock
 flock -n 9 || { echo 'Mini1C task already running'; exit 1; }
-target=0.1.1-alpha32
+target=0.1.1-alpha33
 new=mini1c:$target
 [[ -f .env && ! -L .env && -f mini.env && ! -L mini.env ]] || exit 1
 old=$(sed -n 's/^MINI_IMAGE=//p' .env)
-case "$old" in mini1c:0.1.1-alpha31|"$new") ;; *) echo 'Unexpected previous image'; exit 1;; esac
+case "$old" in mini1c:0.1.1-alpha32|"$new") ;; *) echo 'Unexpected previous image'; exit 1;; esac
 old_version=${old#mini1c:}
-# Exact attested predecessor and explicit one-time migration approval.
-expected_predecessor=5471031d7f6e5e0eef87ae1dde4df1089f69591fc28bbc91315a1d7cac391f79
-[[ $# == 2 && "$1" == --approve-0022 && "$2" =~ ^[a-f0-9]{64}$ ]] || { echo MINI_EXACT_0022_APPROVAL_REQUIRED; exit 1; }
-approved_manifest=$2
+# Exact attested predecessor on the public channel. No migration or operator pin.
+expected_predecessor=00e69bd71c137f2610087a86e19439eb8da0526ba3307f196337057bb81b4385
+[[ $# == 0 ]] || { echo MINI_UNEXPECTED_INSTALLER_ARGUMENT; exit 1; }
 base=$(sed -n 's/^MINI_BASE_IMAGE=//p' .env)
 [[ "$base" =~ ^python@sha256:[a-f0-9]{64}$ ]] || exit 1
 [[ -d state && ! -L state && -f state/mini.sqlite3 && ! -L state/mini.sqlite3 ]] || exit 1
@@ -38,15 +37,12 @@ if [[ "$old" != "$new" ]];then
 fi
 (cd "$source_dir"; sha256sum --strict -c MANIFEST.sha256 >/dev/null)
 manifest=$(sha256sum "$source_dir/MANIFEST.sha256"|awk '{print $1}')
-[[ "$manifest" == "$approved_manifest" ]] || { echo MINI_EXACT_0022_APPROVAL_MISMATCH;exit 1; }
-new_migration="f43286f4e6f0823bdedb6e84742b1ae378bd2dfcddf13368178c2b9c3b9e3d9f  ledger/migrations/0022_realization_illustrated_copy.py"
-grep -Fxq "$new_migration" "$source_dir/MANIFEST.sha256" || { echo MINI_EXACT_0022_BYTES_MISMATCH;exit 1; }
 if [[ "$old" != "$new" ]];then
  old_release="$PWD/releases/$old_version"
  [[ -d "$old_release" && ! -L "$old_release" ]] || exit 1
  [[ "$(sha256sum "$old_release/MANIFEST.sha256"|awk '{print $1}')" == "$expected_predecessor" ]] || exit 1
  (cd "$old_release";sha256sum --strict -c MANIFEST.sha256 >/dev/null)
- cmp -s <( { grep '  ledger/migrations/' "$old_release/MANIFEST.sha256"; printf '%s\n' "$new_migration"; } | sort) <(grep '  ledger/migrations/' "$source_dir/MANIFEST.sha256" | sort) || { echo MINI_MIGRATION_GRAPH_BYTES_CHANGED;exit 1; }
+ cmp -s <(grep '  ledger/migrations/' "$old_release/MANIFEST.sha256" | sort) <(grep '  ledger/migrations/' "$source_dir/MANIFEST.sha256" | sort) || { echo MINI_MIGRATION_GRAPH_BYTES_CHANGED;exit 1; }
 fi
 mkdir -p -m 0700 backups releases
 [[ ! -L backups && ! -L releases ]] || exit 1
@@ -105,7 +101,7 @@ else:
  (tmp/"MANIFEST.sha256").write_bytes(manifest)
  verify(tmp,True);normalize(tmp);verify(tmp,True);os.rename(tmp,dst)
 PY2
-# Exact alpha31 is workspace-aware. Preserve the configured mode and
+# Exact alpha32 is workspace-aware. Preserve the configured mode and
 # reject incompatible/mixed state; never activate or deactivate via update.
 workspace_mode=0
 if grep -Fq MINI_WORKSPACES_ENABLED mini.env;then
@@ -124,14 +120,10 @@ live_mode_ok(){
  same_config &&
  docker compose exec -T app python manage.py shell -c "from django.conf import settings; assert bool(settings.WORKSPACES_ENABLED)==bool($workspace_mode)" >/dev/null
 }
-copy_guard() {
- local dir=$1 file=$2 mode=$3
- docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -u 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v "$release/scripts:/review:ro" -v "$dir:/data" "$old_id" python /review/illustrated_copy_guard.py "/data/$file" "$mode"
+paper_guard() {
+ local dir=$1 file=$2
+ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -u 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v "$release/scripts:/review:ro" -v "$dir:/data" "$old_id" python /review/illustrated_copy_guard.py "/data/$file" new-schema
 }
-paper_guard(){ copy_guard "$1" "$2" old-compatible; }
-new_schema_guard(){ copy_guard "$1" "$2" new-schema; }
-old_fingerprint(){ copy_guard "$1" "$2" fingerprint; }
-
 state_writers_stopped() {
  local state_path ids cid sources source resolved
  state_path=$(realpath -e "$PWD/state") || return 1
@@ -158,19 +150,14 @@ stop_for_guard() {
  [[ -z "$remaining" ]] && state_writers_stopped
 }
 if [[ "$old" != "$new" ]];then
- # Old version can only serve verified 0021 or empty complete 0022.
+ # Both alpha32 and alpha33 support reserved paper forms. Require exact existing schema.
  if ! paper_guard "$PWD/state" mini.sqlite3;then
-  copy_state=$(copy_guard "$PWD/state" mini.sqlite3 state 2>/dev/null || true)
-  if [[ "$copy_state" == new-protected ]];then
-    stop_for_guard || echo MINI_MAINTENANCE_STOP_UNCONFIRMED
-    echo MINI_UNSAFE_ALPHA31_ILLUSTRATED_STATE
-  fi
-  echo 'MINI_ILLUSTRATED_STATE_UNCONFIRMED: состояние БД не подтверждено; сохраните state и backups.'
+  echo 'MINI_PAPER_STATE_UNCONFIRMED: состояние БД не подтверждено; сохраните state и backups.'
   exit 1
  fi
  if ! workspace_guard "$PWD/state" mini.sqlite3;then
   echo MINI_WORKSPACE_STATE_UNCONFIRMED
-  # The existing alpha31 is workspace-aware. Do not stop a safe running application.
+  # The existing alpha32 is workspace-aware. Do not stop a safe running application.
   exit 1
  fi
 
@@ -211,7 +198,7 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 echo MINI_FRESH_SCHEMA_OK
 if [[ "$old" == "$new" ]]; then
  workspace_guard "$PWD/state" mini.sqlite3
- new_schema_guard "$PWD/state" mini.sqlite3
+ paper_guard "$PWD/state" mini.sqlite3
  [[ "$old_id" == "$new_id" ]] || exit 1
  echo "MINI_ALREADY_INSTALLED_$target (verified image and HTTPS)"; exit 0
 fi
@@ -232,9 +219,6 @@ trial=$(mktemp -d "$PWD/backups/trial.XXXXXXXX")
 chown 10001:10001 "$trial"
 stopped=0
 stopped_workspace=''
-stopped_fingerprint=''
-migration_started=0
-migration_verified=0
 env_backup="backups/env-$stamp"
 backup_dir="$PWD/backups/db-$stamp"
 backup_hash=""
@@ -264,13 +248,11 @@ cleanup() {
    elif [[ -z "$stopped_workspace" ]] || [[ "$(workspace_snapshot "$PWD/state" mini.sqlite3)" != "$stopped_workspace" ]];then
      echo 'MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED: verified stopped snapshot missing or graph changed; preserve state/backups and remain stopped.'
    elif ! paper_guard "$PWD/state" mini.sqlite3;then
-     echo 'MINI_ROLLBACK_DENIED_PAPER_STATE: неподтверждённая схема alpha31; откат запрещён. Сохраните state и backups; требуется восстановление проверенной alpha31.'
-   elif [[ "$migration_started" == 1 && "$migration_verified" != 1 && ( -z "$stopped_fingerprint" || "$(old_fingerprint "$PWD/state" mini.sqlite3)" != "$stopped_fingerprint" ) ]];then
-     echo 'MINI_ROLLBACK_DENIED_EXISTING_ROWS_CHANGED: migration state differs from verified stopped database; preserve state/backups.'
+     echo 'MINI_ROLLBACK_DENIED_PAPER_STATE: неподтверждённая схема alpha32; откат запрещён. Сохраните state и backups; требуется восстановление проверенной alpha32.'
    elif ! backup_ready && ! durable_backup;then
      echo 'MINI_ROLLBACK_DENIED_BACKUP: durable backup unverified; preserve state/backups and remain stopped.'
    else
-     echo 'Upgrade failed; restarting exact old Mini1C image with verified compatible schema (0022 may be empty). No reverse migration or automatic data restore.'
+     echo 'Upgrade failed; restarting exact old Mini1C image with compatible unchanged schema. No reverse migration or automatic data restore.'
      if [[ "$(image_id "$old")" == "$old_id" ]] && cp -a "$env_backup" .env && docker compose up -d --no-build app; then
        for i in $(seq 1 30);do
          if live_ok "$old" "$old_id" "$old_version" && live_mode_ok;then echo "MINI_ROLLBACK_${old_version}_OK";stopped=0;break;fi
@@ -296,22 +278,20 @@ migration_list() {
 trial_env=(-e MINI_WORKSPACES_ENABLED=$workspace_mode -e MINI_DB=/trial/mini.sqlite3 -e MINI_HOST=localhost -e MINI_SECRET_KEY=synthetic-restore-check-only-secret-0123456789-abcdefghijk-lmnop)
 before=$(migration_list "$old_id" "$trial" mini.sqlite3)
 trial_workspace=$(workspace_snapshot "$trial" mini.sqlite3)
-# Require old-compatible schema, including any existing prepared paper documents.
+# Require exact alpha32 schema, including any existing prepared paper documents.
 workspace_guard "$trial" mini.sqlite3
 paper_guard "$trial" mini.sqlite3
-plan_code="from django.db import connection; from django.db.migrations.executor import MigrationExecutor; x=MigrationExecutor(connection); targets=x.loader.graph.leaf_nodes(); p=x.migration_plan(targets); actual=[(m.app_label,m.name,back) for m,back in p]; expected=[('ledger','0022_realization_illustrated_copy',False)]; actual in ([],expected) or (_ for _ in ()).throw(RuntimeError('MINI_UNEXPECTED_MIGRATION_PLAN')); x.migrate(targets,plan=p); print('MINI_ALLOWED_MIGRATION_PLAN',actual)"
-trial_fingerprint=$(old_fingerprint "$trial" mini.sqlite3)
+plan_code="from django.db import connection; from django.db.migrations.executor import MigrationExecutor; x=MigrationExecutor(connection); p=x.migration_plan(x.loader.graph.leaf_nodes()); assert not p,p; print('MINI_ALLOWED_MIGRATION_PLAN',[])"
 run_isolated "${trial_env[@]}" -v "$trial:/trial" "$new_id" python manage.py shell -c "$plan_code"
 workspace_guard "$trial" mini.sqlite3
-new_schema_guard "$trial" mini.sqlite3
-[[ "$(old_fingerprint "$trial" mini.sqlite3)" == "$trial_fingerprint" ]] || { echo MINI_EXISTING_ROWS_CHANGED;exit 1; }
+paper_guard "$trial" mini.sqlite3
 after=$(migration_list "$new_id" "$trial" mini.sqlite3)
 [[ "$(workspace_snapshot "$trial" mini.sqlite3)" == "$trial_workspace" ]] || exit 1
 python3 - "$before" "$after" <<'PY2'
 import json,sys
 b={tuple(x) for x in json.loads(sys.argv[1])};a={tuple(x) for x in json.loads(sys.argv[2])}
-assert a==b|{("ledger","0022_realization_illustrated_copy")} and ("ledger","0021_realization_paper") in b,(a-b,b-a)
-print("MINI_EXACT_ADDITIVE_0022_OK")
+assert a==b and {("ledger","0021_realization_paper"),("ledger","0022_realization_illustrated_copy")}<=a,(a-b,b-a)
+print("MINI_EXACT_UNCHANGED_SCHEMA_OK")
 PY2
 # Confirm old AND new app boot on migrated copy before production downtime.
 for spec in "$old_id:$old_version" "$new_id:$target"; do
@@ -330,16 +310,11 @@ durable_backup
 workspace_guard "$PWD/state" mini.sqlite3
 paper_guard "$PWD/state" mini.sqlite3
 [[ "$(migration_list "$old_id" "$backup_dir" before.sqlite3)" == "$before" && "$(migration_list "$old_id" "$PWD/state" mini.sqlite3)" == "$before" ]] || { echo 'Migration state changed since rehearsal; stop'; exit 1; }
-stopped_fingerprint=$(old_fingerprint "$PWD/state" mini.sqlite3)
-[[ "$(old_fingerprint "$backup_dir" before.sqlite3)" == "$stopped_fingerprint" ]] || { echo MINI_BACKUP_FINGERPRINT_MISMATCH;exit 1; }
-migration_started=1
 run_isolated --env-file "$PWD/mini.env" -e MINI_DB=/data/mini.sqlite3 -e MINI_PRODUCTION=1 -v "$PWD/state:/data" "$new_id" python manage.py shell -c "$plan_code"
 workspace_guard "$PWD/state" mini.sqlite3
-new_schema_guard "$PWD/state" mini.sqlite3
-[[ "$(old_fingerprint "$PWD/state" mini.sqlite3)" == "$stopped_fingerprint" ]] || { echo MINI_EXISTING_ROWS_CHANGED;exit 1; }
+paper_guard "$PWD/state" mini.sqlite3
 [[ "$(workspace_snapshot "$PWD/state" mini.sqlite3)" == "$stopped_workspace" ]] || exit 1
 [[ "$(migration_list "$new_id" "$PWD/state" mini.sqlite3)" == "$after" ]] || { echo 'Unexpected migration state after update'; exit 1; }
-migration_verified=1
 [[ "$(image_id "$new")" == "$new_id" ]] || exit 1
 python3 - "$old" "$new" <<'PY2'
 from pathlib import Path

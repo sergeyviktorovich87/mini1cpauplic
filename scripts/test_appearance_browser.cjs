@@ -23,6 +23,31 @@ if(engine===chromium)options.args=['--no-sandbox'];
    assert.ok(await p.locator('.jr-filters').isVisible()&&await p.locator('.jr-tabs').isVisible());
    const grid=await p.locator('.jr-filters').evaluate(e=>{const r=[...e.children].map(c=>c.getBoundingClientRect());return {twoColumns:Math.abs(r[1].top-r[2].top)<2&&r[2].left>=r[1].right,overflow:e.scrollWidth>e.clientWidth+1}});
    assert.ok(grid.twoColumns&&!grid.overflow,JSON.stringify(grid));
+   await p.evaluate(()=>window.scrollTo(0,0));await p.waitForFunction(()=>!busy);
+   if(width<=760)await p.waitForFunction(()=>document.querySelector('.jr-bar')?.hasAttribute('data-mini-at-top'));
+   // Actual computed panel alpha, not inherited opacity on text or actions.
+   const glass=await p.evaluate(()=>{
+    const root=getComputedStyle(document.documentElement),alpha=c=>{const parts=c.match(/[\d.]+/g).map(Number);return parts.length===4?parts[3]:1};
+    const targets=[...document.querySelectorAll('.jr-tabs,.jr-list,.jr-find,.jr-filter,.jr-chips button[aria-pressed=false]')];
+    const mobile=document.querySelector('.jr-bar');if(mobile?.offsetHeight)targets.push(mobile);
+    const list=getComputedStyle(document.querySelector('.jr-list')),a=alpha(list.backgroundColor),rgb=list.backgroundColor.match(/[\d.]+/g).map(Number).slice(0,3);
+    // Conservative extremes of the existing tinted waterfront/photo backgrounds
+    // (black source in light; white source in dark), valid independent of crop/blur.
+    const back=root.colorScheme==='dark'?[133,138,150]:[143,146,151];
+    const blended=rgb.map((v,i)=>v*a+back[i]*(1-a));
+    const channels=hex=>hex.match(/[a-f0-9]{2}/gi).map(v=>parseInt(v,16));
+    const lum=rgb=>rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+    const contrastOf=(foreground,background)=>{const x=lum(foreground),y=lum(background);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+    // Test the whole allowed opacity range at its lowest endpoint, including
+    // header tint (5%) and hovered/focused rows (8%) against the same worst-case
+    // backdrop. Normal-size secondary text must remain readable there too.
+    const worst=rgb.map((v,i)=>v*.8+back[i]*.2),accent=channels(list.getPropertyValue('--accent').trim());
+    const tint=weight=>worst.map((v,i)=>v*(1-weight)+accent[i]*weight);
+    const contrast=['--ink','--muted','--sub','--accent-dark'].flatMap(k=>[blended,worst,tint(.05),tint(.08)].map(background=>contrastOf(channels(list.getPropertyValue(k).trim()),background)));
+    return {expected:Number(root.getPropertyValue('--panel-opacity')),targets:targets.map(n=>[n.className,alpha(getComputedStyle(n).backgroundColor),Number(getComputedStyle(n).opacity)]),primary:alpha(getComputedStyle(document.querySelector('.jr-chips button[aria-pressed=true]')).backgroundColor),input:Number(getComputedStyle(document.querySelector('.jr-find input')).opacity),contrast};
+   });
+   assert.ok(glass.targets.every(([,a,o])=>Math.abs(a-glass.expected)<.01&&o===1),JSON.stringify(glass));assert.equal(glass.primary,1);assert.equal(glass.input,1);assert.ok(glass.contrast.every(r=>r>=4.5),JSON.stringify(glass));
+
    assert.equal(await p.evaluate(()=>{const s=getComputedStyle(document.body,'::before');return s.display!=='none'&&s.backgroundImage.includes('login-waterfront.webp')}),expectedBuiltIn);
    const action=p.locator('.mini-header .mini-page-action');if(await action.count())assert.equal(await action.evaluate(e=>getComputedStyle(e).position),'static');
    if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+'/dashboard-'+label+'-'+(process.env.MINI_BROWSER||'chromium')+'-'+width+'.png'});

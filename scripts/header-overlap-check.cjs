@@ -31,7 +31,7 @@ module.exports=async function headerOverlapCheck(p,nav,guard){
       // The register action now lives inside the sticky bar. It must remain
       // reachable as rows scroll behind it, including with larger text.
       assert.ok(geometry.bar.height>0&&geometry.action.top>=geometry.bar.top&&geometry.action.bottom<=geometry.bar.bottom,JSON.stringify(geometry));
-      await p.evaluate(()=>window.scrollTo(0,400));await action.focus();
+      await p.evaluate(()=>window.scrollTo(0,400));await p.waitForFunction(()=>!document.querySelector(".jr-bar")?.hasAttribute("data-mini-at-top"));await action.focus();
       const sticky=await action.evaluate(b=>{
        const bar=b.closest(".mini-mobilebar"),h=bar.getBoundingClientRect(),r=b.getBoundingClientRect();
        return {top:h.top,height:h.height,focus:document.activeElement===b,hit:b.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2)),
@@ -95,15 +95,18 @@ module.exports=async function headerOverlapCheck(p,nav,guard){
 };
 async function actionLaunch(p,guard,section){
  await p.setViewportSize({width:675,height:705});
- await p.evaluate(()=>document.documentElement.dataset.miniTheme="dark");
- const chrome=await p.evaluate(()=>getComputedStyle(document.querySelector(".mini-mobilebar")).backgroundColor);
- assert.ok(!/^rgba\(/.test(chrome)||/[, ]1\)$/.test(chrome),"Dark sticky chrome is transparent");
+ await p.evaluate(()=>{document.documentElement.dataset.miniTheme="dark";window.scrollTo(0,0)});
+ // The journal and invoice header intentionally use the selected surface at
+ // the top, then become solid when content can travel behind sticky chrome.
+ // Ordinary section headers retain their original solid background.
+ await assertDarkChrome(p,section==="Главная");
  await p.getByRole("button",{name:"Открыть меню",exact:true}).click();
  const drawer=p.getByRole("dialog",{name:"Меню"});await drawer.waitFor();
  const modalHit=await drawer.evaluate(d=>{const r=d.getBoundingClientRect();return d.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2))});
  assert.ok(modalHit,"Drawer must remain above sticky chrome");
  await p.keyboard.press("Escape");await drawer.waitFor({state:"detached"});
  await p.getByRole("button",{name:"Новый счёт",exact:true}).click();await guard("Новый счёт");
+ await assertDarkChrome(p,true);
  const dock=await p.locator(".invoice-dock").evaluate(d=>{
   const button=d.querySelector("button");button.scrollIntoView({block:"center"});
   const r=button.getBoundingClientRect(),h=document.querySelector(".mini-mobilebar").getBoundingClientRect();
@@ -111,4 +114,33 @@ async function actionLaunch(p,guard,section){
  });
  assert.ok(dock.hit&&dock.buttonTop>=dock.barBottom,"Dock action hidden or overlapped: "+JSON.stringify(dock));
  await p.getByRole("button",{name:"Назад",exact:true}).click();await guard(section);
+}
+
+async function assertDarkChrome(p,translucentAtTop){
+ await p.evaluate(()=>{
+  const spacer=document.createElement("div");spacer.id="test-header-scroll-space";
+  spacer.setAttribute("aria-hidden","true");spacer.style.height="1200px";
+  spacer.style.pointerEvents="none";document.querySelector("main").append(spacer);
+  window.scrollTo(0,0);
+ });
+ const inspect=()=>p.evaluate(()=>{
+  const bar=document.querySelector(".mini-mobilebar"),s=getComputedStyle(bar),r=bar.getBoundingClientRect();
+  const values=s.backgroundColor.match(/[\d.]+/g).map(Number);
+  return {alpha:values.length===4?values[3]:1,configured:Number(s.getPropertyValue("--panel-opacity")),
+   opacity:Number(s.opacity),top:r.top,height:r.height,scrollY:window.scrollY,background:s.backgroundColor};
+ });
+ try{
+  await p.waitForFunction(()=>window.scrollY===0&&document.querySelector(".mini-mobilebar").hasAttribute("data-mini-at-top"));
+  const atTop=await inspect();
+  assert.ok(atTop.height>0&&atTop.opacity===1,JSON.stringify(atTop));
+  assert.ok(Math.abs(atTop.alpha-(translucentAtTop?atTop.configured:1))<.01,"Unexpected dark top chrome opacity: "+JSON.stringify(atTop));
+  if(translucentAtTop)assert.ok(atTop.alpha<1,"Fixture must exercise an actually translucent surface");
+  await p.evaluate(()=>window.scrollTo(0,400));
+  await p.waitForFunction(()=>window.scrollY>=100&&!document.querySelector(".mini-mobilebar").hasAttribute("data-mini-at-top"));
+  const scrolled=await inspect();
+  assert.ok(scrolled.scrollY>=100&&Math.abs(scrolled.top)<=1&&scrolled.height>0&&scrolled.opacity===1&&scrolled.alpha===1,"Dark sticky chrome is transparent or not sticky: "+JSON.stringify(scrolled));
+ }finally{
+  await p.evaluate(()=>{document.querySelector("#test-header-scroll-space")?.remove();window.scrollTo(0,0)});
+  await p.waitForFunction(()=>window.scrollY===0&&document.querySelector(".mini-mobilebar").hasAttribute("data-mini-at-top"));
+ }
 }

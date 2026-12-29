@@ -40,6 +40,24 @@ try{
  await p.getByLabel("Название",{exact:true}).fill(buyer);await button("Сохранить").click();await p.getByText("Сохранено",{exact:true}).waitFor();await p.getByText(buyer,{exact:true}).waitFor();await layout();
  await nav("Счета");await guard("Счета");await button("Новый счёт").click();await guard("Новый счёт");
  for(const h of ["Реквизиты счёта","Товары и услуги","Условия оплаты"])assert.ok(await p.getByRole("heading",{name:h,exact:true}).isVisible());assert.equal(await p.locator(".invoice-editor-tabs").count(),0);assert.match(await p.locator(".mini-mobilebar.invoice-mobile-header").innerText(),/Новый счёт/);assert.doesNotMatch(await p.locator(".mini-mobilebar.invoice-mobile-header").innerText(),/Черновик/);if(await p.evaluate(()=>orgDemo===true))assert.match(await p.locator(".mini-mobilebar.invoice-mobile-header .mobile-brand span").textContent(),/^ДЕМО · /);assert.ok(await p.locator("select[name=vat]").isVisible() && await p.locator("input[name=due]").isVisible());
+ // The selected alpha is actual computed panel background in both themes and
+ // all invoice viewport sizes; keep the bottom action dock and input text solid.
+ await p.evaluate(async()=>{window.__testGlassPrefs={theme:document.documentElement.dataset.miniTheme,opacity:document.documentElement.dataset.miniOpacity}});
+ const previousViewport=p.viewportSize();
+ try{
+  for(const width of [320,390,720,1440]){await p.setViewportSize({width,height:844});
+   for(const theme of ['light','dark'])for(const opacity of [80,85,100]){
+    await p.evaluate(({theme,opacity})=>{document.documentElement.dataset.miniTheme=theme;document.documentElement.dataset.miniOpacity=String(opacity);window.scrollTo(0,0)},{theme,opacity});
+    if(width<=760)await p.waitForFunction(()=>document.querySelector('.invoice-mobile-header')?.hasAttribute('data-mini-at-top'));
+    const rendered=await p.evaluate(()=>{
+     const alpha=c=>{const values=c.match(/[\d.]+/g).map(Number);return values.length===4?values[3]:1};
+     const panels=[...document.querySelectorAll('.strict-invoice .invoice-editor-panel')];const h=document.querySelector('.invoice-mobile-header');if(h?.offsetHeight)panels.push(h);
+     return {panels:panels.map(n=>[n.className,alpha(getComputedStyle(n).backgroundColor),Number(getComputedStyle(n).opacity)]),dock:alpha(getComputedStyle(document.querySelector('.invoice-dock')).backgroundColor),field:Number(getComputedStyle(document.querySelector('input[name=date]')).opacity)};
+    });
+    assert.ok(rendered.panels.every(([,a,o])=>Math.abs(a-opacity/100)<.01&&o===1),JSON.stringify({width,theme,opacity,rendered}));assert.equal(rendered.dock,1);assert.equal(rendered.field,1);await layout();
+   }
+  }
+ }finally{await p.setViewportSize(previousViewport);await p.evaluate(()=>{const old=window.__testGlassPrefs;for(const [k,v] of Object.entries(old)){const attr=k==='theme'?'miniTheme':'miniOpacity';if(v)document.documentElement.dataset[attr]=v;else delete document.documentElement.dataset[attr]}delete window.__testGlassPrefs;});}
  const party=p.locator('select[name="party"]');
  assert.equal(await party.count(),1);
  assert.equal(await party.evaluate(n=>Array.from(n.labels||[]).some(l=>Array.from(l.childNodes).some(t=>t.nodeType===3&&t.textContent.trim()==="Контрагент"))),true);
