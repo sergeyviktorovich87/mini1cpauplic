@@ -110,6 +110,19 @@ function realRead(form,name){return form.querySelector("[name='"+name+"']")?.val
 function realTransferDefaults(){return {consignor:"",consignor_address:"",consignee:"",consignee_address:"",transport:"",other_transfer:"",received_date:null,other_receipt:"",seller_responsible_position:"",seller_responsible_name:"",buyer_responsible_position:"",buyer_responsible_name:""}}
 function realDocDefaults(kind){return {kind,party:null,invoice:null,number:null,date:dateNow(),event_date:dateNow(),period_from:null,period_to:null,location:"",contract:"",vat:"none",lines:[],seller_position:"",seller_name:"",buyer_position:"",buyer_name:"",seller_authority:"",buyer_authority:"",...(kind==="upd2"?{transfer:realTransferDefaults()}: {})}}
 const realTransferLabels={consignor:"Грузоотправитель",consignor_address:"Адрес грузоотправителя",consignee:"Грузополучатель",consignee_address:"Адрес грузополучателя",transport:"Перевозка / груз",other_transfer:"Иные сведения о передаче",received_date:"Дата приёмки (если известна)",other_receipt:"Иные сведения о приёмке",seller_responsible_position:"Должность ответственного продавца",seller_responsible_name:"Ответственный продавца",buyer_responsible_position:"Должность ответственного покупателя",buyer_responsible_name:"Ответственный покупателя"};
+function realCopyChoice(s,id,assets){
+ if(!navigationAllowed()||!realCurrent(s)||!canWrite())return;
+ const choice=invoicePrintCheckbox(assets,{});
+ let dialog;
+ const create=button("Подготовить копию",()=>{
+  if(!dialog.open||!navigationAllowed()||!realCurrent(s)||!canWrite())return;
+  const selected=choice.selection.snapshot();
+  if(!Object.keys(selected).length){alert("Включите печать и подпись.");return}
+  dialog.close();
+  run(()=>realWrite(s,"realizations/copy",{document:id,print_assets:selected}))
+ },true);
+ dialog=modal("Графическая копия",el("div",{},text("Изображения только продавца. Это неподписанная копия, не электронная подпись и не подтверждение приёмки. Оригинальная форма для ручной подписи останется неизменной."),choice.element,create));
+}
 async function realDetail(id){
  const s=realScope(),r=await realFetch(s,"realizations/"+encodeURIComponent(id));if(!r)return;
  const d=r.data,prepared=r.status==="prepared";
@@ -117,6 +130,7 @@ async function realDetail(id){
  const details=panel(el("div",{class:"hero-top"},realBadge(r),chip(d.kind==="upd2"?"УПД-2 · первичный":"Акт работ")),el("strong",{class:"summary-amount"},displayMoney(d.total)),text("Проект · не подписан. Не создаёт оплат или проводок."),row("Контрагент",r.party_name||"—"),row("Дата документа",shortDate(d.date)),row("Дата передачи / работ",shortDate(d.event_date)),d.period_from?row("Период",shortDate(d.period_from)+" — "+shortDate(d.period_to)):null,d.location?row("Адрес / объект",d.location):null,d.contract?row("Основание",d.contract):null,d.invoice_reference?row("Связан счёт","№ "+d.invoice_reference.number+" от "+shortDate(d.invoice_reference.date)):null,row("НДС",d.vat==="none"?"Без НДС":d.vat+"% · "+displayMoney(d.vat_total)),row("Передал / сдал",d.seller_position+" "+d.seller_name),d.seller_authority?row("Полномочия сдающей стороны",d.seller_authority):null,row("Принял",d.buyer_position+" "+d.buyer_name),d.buyer_authority?row("Полномочия принимающей стороны",d.buyer_authority):null);
  const actions=el("div",{class:"real-actions"},
   prepared&&r.paper_ready&&canWrite()?button("Скачать форму для подписи",()=>run(()=>downloadPDF("realizations/"+id+"/paper",r.revision,"realization-paper-"+d.kind+"-"+d.date.slice(0,4)+"-"+r.number+".pdf")),true):canWrite()?button("Подготовить печатную форму",()=>{if(navigationAllowed()&&window.confirm("Зафиксировать форму для ручной подписи? Это не подписанный документ и не подтверждение приёмки. Если изменится год составления, проверьте нумерацию до подписания."))run(async()=>{try{await realWrite(s,"realizations/paper",{document:id})}catch(e){if(e.code==="paper_number_year_review_required"){alert("Год номера отличается от текущего. Проверьте нумерацию и дату составления перед печатью.");return}if(e.code==="paper_party_details_required"){alert("Для печатной формы нужны полные реквизиты сторон в подготовленном документе.");return}throw e}})},true):null,
+  prepared&&r.paper_ready&&canWrite()?(r.copy_ready?button("Скачать копию с изображениями",()=>run(()=>downloadPDF("realizations/"+id+"/copy",r.revision,"realization-copy-"+d.kind+"-"+r.number+".pdf")),true):Object.keys(r.copy_assets||{}).length?button("Копия с изображениями",()=>realCopyChoice(s,id,r.copy_assets)):null):null,
   prepared?button("Скачать PDF проекта",()=>run(()=>downloadPDF("realizations/"+id+"/preview",r.revision,"realization-preview-"+r.number+".pdf")),true):canWrite()?button("Подготовить документ",()=>{if(!navigationAllowed())return;if(window.confirm("Зафиксировать проект? После этого исходные данные изменять нельзя. Документ останется неподписанным."))run(()=>realWrite(s,"realizations/prepare",{draft:id}))},true):null,
   !prepared&&canWrite()?button("Редактировать",()=>{if(navigationAllowed())run(()=>realForm(d.kind,r))}):null,
   !prepared&&org.role==="owner"?button("Удалить черновик",()=>realDiscard(r,s)):null);

@@ -17,6 +17,9 @@ fi
 install_candidate(){
  if [[ "$target" == 0.1.1-alpha20 ]];then
    bash "$work/new/mini1c/deploy/update-pilot.sh" --expected-predecessor-runtime-manifest "$bridge_pin"
+ elif [[ "$target" == 0.1.1-alpha32 ]];then
+   [[ "$old_version" == 0.1.1-alpha31 ]] || die 'exact 0022 predecessor required'
+   bash "$work/new/mini1c/deploy/update-pilot.sh" --approve-0022 "$(sha256sum "$work/new/mini1c/MANIFEST.sha256"|awk '{print $1}')"
  else
    bash "$work/new/mini1c/deploy/update-pilot.sh"
  fi
@@ -98,7 +101,7 @@ done
 # Production updater refuses an app path below any non-root-owned or
 # group/world-writable ancestor. Model a real secured installation here without
 # weakening that guard. No recursive chmod/chown; cleanup restores /opt.
-if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
+if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
  [[ -d /opt && ! -L /opt ]] || die 'unexpected fixture ancestor'
  opt_owner=$(stat -c '%u:%g' /opt);opt_mode=$(stat -c '%a' /opt)
  stat -c 'MINI_HOSTED_OPT_ORIGINAL owner=%u:%g mode=%a' /opt
@@ -109,7 +112,7 @@ mkdir -m 755 /opt/mini1c
 created=1
 printf '%s:%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >/opt/mini1c/.rollout-fixture
 cp -a "$work/old/mini1c"/. /opt/mini1c/
-if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
+if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
  # cp -a can preserve the copied directory's metadata. Make the fixture's
  # root explicit; state/ below it remains UID/GID 10001, mode 0700.
  chown 0:0 /opt/mini1c; chmod 755 /opt/mini1c
@@ -164,7 +167,7 @@ if [[ "$target" == 0.1.1-alpha18 ]];then
  install -d -m 0700 /opt/mini1c/releases "/opt/mini1c/releases/$old_version"
  install -m 0644 MANIFEST.sha256 "/opt/mini1c/releases/$old_version/MANIFEST.sha256"
 fi
-if [[ "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
+if [[ "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
  install -d -m 0700 /opt/mini1c/releases "/opt/mini1c/releases/$old_version"
  cp -a "$work/old/mini1c/." "/opt/mini1c/releases/$old_version/"
 fi
@@ -207,15 +210,22 @@ if [[ "$target" == 0.1.1-alpha20 ]];then
  grep -Fxq MINI_ALPHA19_IMAGE_IDENTITY_NOT_CONFIRMED "$work/wrong-pin.log" || die 'wrong pin denial absent'
  health "$old_version" "$old_id" || die 'wrong pin affected current service'
  echo MINI_REVIEWED_BRIDGE_PIN_DENIAL_OK
+elif [[ "$target" == 0.1.1-alpha32 ]];then
+ if bash "$work/new/mini1c/deploy/update-pilot.sh" >"$work/no-pin.log" 2>&1;then die 'missing migration approval accepted';fi
+ grep -Fxq MINI_EXACT_0022_APPROVAL_REQUIRED "$work/no-pin.log" || die 'missing migration approval denial absent'
+ if bash "$work/new/mini1c/deploy/update-pilot.sh" --approve-0022 "$(printf '%064d' 0)" >"$work/wrong-pin.log" 2>&1;then die 'wrong migration approval accepted';fi
+ grep -Fxq MINI_EXACT_0022_APPROVAL_MISMATCH "$work/wrong-pin.log" || die 'wrong migration approval denial absent'
+ health "$old_version" "$old_id" || die 'bad approval affected current service'
+ echo MINI_REVIEWED_0022_APPROVAL_DENIAL_OK
 fi
 
 # Create a buyer, invoice, and partial payment through the real HTTPS API,
 # then compare financial rows across rollback and re-upgrade.
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" seed "$host" "$work"
-if [[ "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
+if [[ "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" seed-paper "$host" "$work"
 fi
-if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ) && "${MINI_TEST_ACTIVE_WORKSPACES:-0}" == 1 ]];then
+if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ) && "${MINI_TEST_ACTIVE_WORKSPACES:-0}" == 1 ]];then
  # Only this disposable fixture creates synthetic accounts and a mapping.
  docker compose exec -T app python manage.py shell -c 'from django.contrib.auth import get_user_model;from ledger.models import Membership,Organization;u=get_user_model().objects.create_user(username="synthetic-c",password="test-demo-password-C3");Membership.objects.create(organization=Organization.objects.get(name="B"),user=u,role="editor")'
  map="$work/workspace-map.json"
@@ -234,7 +244,7 @@ if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" ==
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" create-real "$host" "$work"
 fi
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" snapshot "$host" "$work"
-if [[ "$target" == 0.1.1-alpha14 || "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
+if [[ "$target" == 0.1.1-alpha14 || "$target" == 0.1.1-alpha15 || "$target" == 0.1.1-alpha16 || "$target" == 0.1.1-alpha17 || "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
  # A real unrelated stand container with a direct bind mount of state.
  extra_id=$(docker run -d --name mini1c-rollout-extra-writer --network none --read-only -v "$PWD/state:/data" "$old_id" sleep 600)
  extra=1
@@ -252,7 +262,9 @@ if [[ "$target" == 0.1.1-alpha14 || "$target" == 0.1.1-alpha15 || "$target" == 0
  python3 - "$target" <<'PY2'
 import sqlite3,sys
 c=sqlite3.connect("file:state/mini.sqlite3?mode=ro",uri=True)
-assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0021_realization_paper'").fetchone()==((1 if sys.argv[1] in ('0.1.1-alpha15','0.1.1-alpha16','0.1.1-alpha17','0.1.1-alpha18','0.1.1-alpha19','0.1.1-alpha20','0.1.1-alpha21','0.1.1-alpha22','0.1.1-alpha23','0.1.1-alpha24','0.1.1-alpha25','0.1.1-alpha26','0.1.1-alpha27','0.1.1-alpha28','0.1.1-alpha29','0.1.1-alpha30','0.1.1-alpha31') else 0),)
+assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0021_realization_paper'").fetchone()==((1 if sys.argv[1] in ('0.1.1-alpha15','0.1.1-alpha16','0.1.1-alpha17','0.1.1-alpha18','0.1.1-alpha19','0.1.1-alpha20','0.1.1-alpha21','0.1.1-alpha22','0.1.1-alpha23','0.1.1-alpha24','0.1.1-alpha25','0.1.1-alpha26','0.1.1-alpha27','0.1.1-alpha28','0.1.1-alpha29','0.1.1-alpha30','0.1.1-alpha31','0.1.1-alpha32') else 0),)
+if sys.argv[1]=="0.1.1-alpha32":
+ assert c.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0022_realization_illustrated_copy'").fetchone()==(0,)
 PY2
  docker rm -f "$extra_id" >/dev/null;extra=0
  docker compose up -d --no-build app
@@ -261,7 +273,7 @@ PY2
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
  echo MINI_REAL_EXTRA_WRITER_BLOCKED_WITHOUT_MUTATION_OK
 fi
-if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ) && -f "$work/active-workspaces" ]];then
+if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ) && -f "$work/active-workspaces" ]];then
  # Fault-inject only in this disposable CI runner: reject the first durable
  # backup command (not the online trial), then allow the exact cleanup retry.
  mkdir "$work/backup-fault-bin"
@@ -326,7 +338,7 @@ health "$old_version" "$old_id" || die 'exact old image/version not restored'
 [[ "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$old_version" ]] || die 'rollback .env not restored'
 python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
 rm -f compose.override.yaml
-if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
+if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
  # The real updater sanitizes environment before invoking installer. Trust ONLY
  # the fixture CA on this verified disposable runner, remove in trap.
  candidate_ca="/usr/local/share/ca-certificates/mini1c-disposable-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.crt"
@@ -334,10 +346,15 @@ if [[ "$target" == 0.1.1-alpha18 || "$target" == 0.1.1-alpha19 || "$target" == 0
  install -m 0644 "$work/tls/cert.pem" "$candidate_ca"
  fixture_ca="$candidate_ca"
  update-ca-certificates >/dev/null
- if [[ "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then
-  [[ ( "$target" == 0.1.1-alpha21 && "$old_version" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha22 && "$old_version" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha23 && "$old_version" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha24 && "$old_version" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha25 && "$old_version" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha26 && "$old_version" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha27 && "$old_version" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha28 && "$old_version" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha29 && "$old_version" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha30 && "$old_version" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha31 && "$old_version" == 0.1.1-alpha30 ) && "${MINI_TEST_TARGET_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
-  python3 "$work/new/mini1c/scripts/test_public_rollout.py" "$new_zip" "$MINI_TEST_TARGET_SHA" "$work" >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'public updater fixture failed'; }
-  grep -Fxq MINI_REAL_PUBLIC_UPDATER_INSTALL_MOCK_ATTESTATION_OK "$work/success.log" || die 'public rollout marker absent'
+ if [[ "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then
+  [[ ( "$target" == 0.1.1-alpha21 && "$old_version" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha22 && "$old_version" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha23 && "$old_version" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha24 && "$old_version" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha25 && "$old_version" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha26 && "$old_version" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha27 && "$old_version" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha28 && "$old_version" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha29 && "$old_version" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha30 && "$old_version" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha31 && "$old_version" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha32 && "$old_version" == 0.1.1-alpha31 ) && "${MINI_TEST_TARGET_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
+  if [[ "$target" == 0.1.1-alpha32 ]];then
+   python3 "$work/new/mini1c/scripts/test_schema_bridge_rollout.py" "$new_zip" "$MINI_TEST_TARGET_SHA" "$work" >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'public migration bridge fixture failed'; }
+   grep -Fxq MINI_REAL_PUBLIC_0022_BRIDGE_MOCK_ATTESTATION_OK "$work/success.log" || die 'public migration bridge marker absent'
+  else
+   python3 "$work/new/mini1c/scripts/test_public_rollout.py" "$new_zip" "$MINI_TEST_TARGET_SHA" "$work" >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'public updater fixture failed'; }
+   grep -Fxq MINI_REAL_PUBLIC_UPDATER_INSTALL_MOCK_ATTESTATION_OK "$work/success.log" || die 'public rollout marker absent'
+  fi
  else
  python3 "$work/new/mini1c/scripts/test_signed_rollout.py" "$new_zip" "$old_version" "$target" "$work" >"$work/success.log" 2>&1 || { cat "$work/success.log"; die 'signed updater failed'; }
  grep -Fxq MINI_REAL_SIGNED_UPDATER_OK "$work/success.log" || die 'signed rollout marker absent'
@@ -477,7 +494,7 @@ if [[ "$target" == 0.1.1-alpha6 || "$target" == 0.1.1-alpha7 || "$target" == 0.1
  echo MINI_REAL_MAPPED_UPGRADE_DENIED_WITHOUT_DOWNTIME
  fi
 fi
-if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ) && ! -f "$work/active-workspaces" ]];then
+if [[ ( "$target" == 0.1.1-alpha19 || "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ) && ! -f "$work/active-workspaces" ]];then
  # Separate legacy-mode invocation validates exact activation helper only AFTER
  # compatible alpha19 has successfully installed and rolled back on this CI fixture.
  docker compose exec -T app python manage.py shell -c 'from django.contrib.auth import get_user_model;from ledger.models import Membership,Organization;u=get_user_model().objects.create_user(username="synthetic-c",password="test-demo-password-C3");Membership.objects.create(organization=Organization.objects.get(name="B"),user=u,role="editor")'
@@ -508,6 +525,74 @@ assert all(row in new["owners"] for row in old["owners"])
 print("MINI_EXACT_LEGACY_DOCUMENTS_PRESERVED_ON_ACTIVATION")
 PY2
  python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
- if [[ "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 ]];then echo MINI_REVIEWED_ACTIVATION_OK;else echo MINI_ALPHA19_REVIEWED_ACTIVATION_OK;fi
+ if [[ "$target" == 0.1.1-alpha20 || "$target" == 0.1.1-alpha21 || "$target" == 0.1.1-alpha22 || "$target" == 0.1.1-alpha23 || "$target" == 0.1.1-alpha24 || "$target" == 0.1.1-alpha25 || "$target" == 0.1.1-alpha26 || "$target" == 0.1.1-alpha27 || "$target" == 0.1.1-alpha28 || "$target" == 0.1.1-alpha29 || "$target" == 0.1.1-alpha30 || "$target" == 0.1.1-alpha31 || "$target" == 0.1.1-alpha32 ]];then echo MINI_REVIEWED_ACTIVATION_OK;else echo MINI_ALPHA19_REVIEWED_ACTIVATION_OK;fi
+fi
+# Additive 0022: after all legacy/workspace/financial checks, demonstrate that
+# the exact old image can read the original on empty new schema, but a newly
+# committed protected copy causes maintenance instead of automatic rollback.
+if [[ "$target" == 0.1.1-alpha32 ]];then
+ docker compose stop app
+ sed -i "s/^MINI_IMAGE=.*/MINI_IMAGE=mini1c:$old_version/" .env
+ docker compose up -d --no-build app
+ for _ in $(seq 1 30);do health "$old_version" "$old_id" && break;sleep 2;done
+ health "$old_version" "$old_id" || die 'old image cannot serve empty 0022 schema'
+ python3 "$work/new/mini1c/scripts/rollout_fixture.py" check "$host" "$work"
+ cat > "$work/write-illustrated-copy.py" <<'PY2'
+from django.db import transaction
+from django.utils import timezone
+from ledger.models import Organization,OrganizationProfile,Party,PartyDetails,RealizationIllustratedCopy
+from ledger.realization import save_draft,reserve_paper,reserve_copy
+from ledger.stamp_assets import save
+from ledger.test_stamp_assets import acct,number,png
+with transaction.atomic():
+    if not RealizationIllustratedCopy.objects.exists():
+        org=Organization.objects.get(name="A")
+        pr=OrganizationProfile.objects.get(organization=org);bic="123456789"
+        pr.demo=False
+        pr.data.update(inn=number("123456789",[2,4,10,3,5,9,4,6,8]),kpp="123456789",address="Адрес поставщика",bank="Синтетический банк",bic=bic,acc=acct(bic,"1234567890123456789"),corr=acct(bic,"1234567890123456789",True))
+        pr.save()
+        p=Party.objects.create(organization=org,name="Синтетический покупатель для копии")
+        PartyDetails.objects.create(party=p,data=dict(name=p.name,inn=number("987654321",[2,4,10,3,5,9,4,6,8]),kpp="",address="Адрес покупателя",phone="",email="",contract=""))
+        now=timezone.localdate().isoformat()
+        d=dict(party=str(p.pk),invoice=None,kind="act",date=now,event_date=now,number=None,contract="Договор 1",vat="none",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000,kind="service")],seller_position="Директор",seller_name="Иванов И.И.",buyer_position="",buyer_name="")
+        i=save_draft(org,{"draft":None,"document":d})["id"]
+        reserve_paper(org,{"document":i})
+        a=save(org,dict(kind="stamp",mime="image/png",image=png("red",size=(100,100))))["asset"]
+        reserve_copy(org,{"document":i,"print_assets":{"stamp":a}})
+assert RealizationIllustratedCopy.objects.count()==1
+print("SYNTHETIC_ILLUSTRATED_COPY_COMMITTED")
+PY2
+ chmod 644 "$work/write-illustrated-copy.py"
+ python3 - "$work/write-illustrated-copy.py" "$target" <<'PY2'
+import json,sys
+script,target=sys.argv[1:]
+command=f"if [ '${{MINI_IMAGE}}' = 'mini1c:{target}' ]; then python manage.py shell -c \"exec(open('/synthetic-write-copy.py').read())\"; exit 19; else exec gunicorn --config python:config.gunicorn config.wsgi:application; fi"
+open("compose.override.yaml","w").write(json.dumps({"services":{"app":{"volumes":[script+":/synthetic-write-copy.py:ro"],"command":["sh","-c",command]}}}))
+PY2
+ docker compose config -q
+ if install_candidate >"$work/protected-copy.log" 2>&1;then cat "$work/protected-copy.log";die 'protected copy start unexpectedly succeeded';fi
+ cat "$work/protected-copy.log"
+ grep -Fq MINI_ROLLBACK_DENIED_PAPER_STATE "$work/protected-copy.log" || die 'protected copy rollback denial absent'
+ ! grep -Fxq "MINI_ROLLBACK_${old_version}_OK" "$work/protected-copy.log" || die 'old restart despite copy'
+ [[ -z "$(docker compose ps -q app)" && "$(sed -n 's/^MINI_IMAGE=//p' .env)" == "mini1c:$target" ]] || die 'protected state not held for exact candidate recovery'
+ python3 - "$work" <<'PY2'
+import json,sqlite3,sys,pathlib
+work=pathlib.Path(sys.argv[1]);before=json.loads((work/"before.json").read_text())
+with sqlite3.connect("file:state/mini.sqlite3?mode=ro",uri=True) as db:
+ assert db.execute("PRAGMA integrity_check").fetchall()==[("ok",)]
+ assert not db.execute("PRAGMA foreign_key_check").fetchone()
+ assert db.execute("SELECT COUNT(*) FROM ledger_realizationillustratedcopy").fetchone()==(1,)
+ assert db.execute("SELECT COUNT(*) FROM django_migrations WHERE app='ledger' AND name='0022_realization_illustrated_copy'").fetchone()==(1,)
+ assert json.loads(json.dumps(db.execute("SELECT * FROM ledger_realizationpaper WHERE document_id=?",(before["financial"]["paper"][0][-1],)).fetchall()))==before["financial"]["paper"],"original preserved"
+ print("MINI_COMMITTED_COPY_PROTECTED_ON_DISK")
+PY2
+ rm -f compose.override.yaml
+ docker compose up -d --no-build app
+ for _ in $(seq 1 30);do health "$target" "$new_id" && break;sleep 2;done
+ health "$target" "$new_id" || die 'exact candidate recovery failed'
+ docker compose exec -T app python manage.py shell -c 'from ledger.models import RealizationIllustratedCopy;from ledger.realization import paper_snapshot;from ledger.realization_paper import print_paper_specimen;from ledger.stamp_assets import pdf_assets;import hashlib;r=RealizationIllustratedCopy.objects.get();d=paper_snapshot(r.paper.document);assert hashlib.sha256(print_paper_specimen(d,activated=True)).hexdigest()==r.paper.digest;assets={k:getattr(r,k) for k in ("stamp","signature") if getattr(r,k) is not None};assert hashlib.sha256(print_paper_specimen(d,activated=True,illustrations=pdf_assets(assets))).hexdigest()==r.digest;print("MINI_PROTECTED_COPY_DIGEST_VERIFIED")'
+ install_candidate >"$work/noop-protected-copy.log" 2>&1 || { cat "$work/noop-protected-copy.log";die 'same exact image protected no-op failed'; }
+ grep -Fq "MINI_ALREADY_INSTALLED_$target" "$work/noop-protected-copy.log" || die 'same-version protected no-op missing'
+ echo MINI_REAL_PERSISTED_ILLUSTRATED_COPY_ROLLBACK_DENIED_AND_RECOVERY_OK
 fi
 echo MINI_REAL_DOCKER_ROLLOUT_ROLLBACK_OK

@@ -26,6 +26,28 @@ if os.environ.get("MINI_STAMP_FIXTURE")=="1":
     Membership.objects.create(user=editor,organization=oa,role="editor")
     party=Party.objects.create(organization=oa,name="Покупатель")
     PartyDetails.objects.create(party=party,data={k:"" for k in ("name","inn","kpp","address","phone","email","contract")})
+if os.environ.get("MINI_COPY_FIXTURE")=="1":
+    # Separate synthetic scenario; no real images, documents or identifiers.
+    from reportlab import rl_config
+    rl_config.invariant=1
+    from ledger.test_stamp_assets import acct,number,png
+    from ledger.models import OrganizationProfile,Party,PartyDetails
+    from ledger.realization import save_draft,reserve_paper
+    from ledger.stamp_assets import save
+    from django.utils import timezone
+    from django.db import transaction
+    pr=OrganizationProfile.objects.get(organization=oa);bic="123456789"
+    pr.demo=False;pr.data.update(inn=number("123456789",[2,4,10,3,5,9,4,6,8]),kpp="123456789",address="Адрес поставщика",bank="Синтетический банк",bic=bic,acc=acct(bic,"1234567890123456789"),corr=acct(bic,"1234567890123456789",True));pr.save()
+    party=Party.objects.create(organization=oa,name="Покупатель")
+    PartyDetails.objects.create(party=party,data=dict(name="Покупатель",inn=number("987654321",[2,4,10,3,5,9,4,6,8]),kpp="",address="Адрес покупателя",phone="",email="",contract=""))
+    today=timezone.localdate().isoformat()
+    with transaction.atomic():
+        for kind in ("act","upd2"):
+            d=dict(party=str(party.pk),invoice=None,kind=kind,date=today,event_date=today,number=None,contract="Договор 1",vat="none",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000,kind="service" if kind=="act" else "goods")],seller_position="Директор",seller_name="Иванов И.И.",buyer_position="",buyer_name="")
+            if kind=="upd2":d["transfer"]=dict(consignor="Поставщик",consignor_address="Адрес поставщика",consignee="Покупатель",consignee_address="Адрес покупателя",transport="",other_transfer="",received_date=None,other_receipt="",seller_responsible_position="Директор",seller_responsible_name="Иванов И.И.",buyer_responsible_position="",buyer_responsible_name="")
+            i=save_draft(oa,{"draft":None,"document":d})["id"];reserve_paper(oa,{"document":i})
+        save(oa,dict(kind="stamp",mime="image/png",image=png("red",size=(100,100))))
+        save(oa,dict(kind="signature",mime="image/png",image=png("blue",size=(300,45))))
 if os.environ.get("MINI_REALIZATION_FIXTURE")=="1":
     from ledger.models import Party, CatalogItem
     from ledger.finance import create_invoice

@@ -232,9 +232,17 @@ def detail(request,org_id,doc_id):
     def read(org):
         r=RealizationDocument.objects.filter(organization=org,id=doc_id).first()
         if not r:raise Reject("not_found",404)
-        from .models import RealizationPaper
-        return dict(serialize(r),paper_ready=RealizationPaper.objects.filter(document=r).exists())
-    return snapshot_response(request,org_id,read)
+        from .models import RealizationPaper,RealizationIllustratedCopy
+        from .permissions import access
+        from .records import active_print_assets
+        paper=RealizationPaper.objects.filter(document=r).first()
+        out=dict(serialize(r),paper_ready=paper is not None)
+        if paper and access(request.user,org,("owner","editor")):
+            out["copy_ready"]=RealizationIllustratedCopy.objects.filter(paper=paper).exists()
+            if not out["copy_ready"] and r.data.get("demo") is False and r.year==timezone.localdate().year:
+                out["copy_assets"]=active_print_assets(org)
+        return out
+    return snapshot_response(request,org_id,read,fresh_issue=True)
 
 @require_GET
 def preview(request,org_id,doc_id):
@@ -302,3 +310,47 @@ def paper_download(request,org_id,doc_id):
         if hashlib.sha256(pdf).hexdigest()!=s["digest"]:raise Reject("paper_reproducibility_failed",409)
         return pdf
     return protected(request,org_id,snap,render,lambda s:f"realization-paper-{s['data']['kind']}-{day(s['data']['date']).year}-{s['data']['number']}.pdf",roles=("owner","editor"))
+
+def reserve_copy(org,data):
+    import hashlib
+    from .models import RealizationPaper,RealizationIllustratedCopy
+    from .realization_paper import print_paper_specimen,TEMPLATE,COPY_TEMPLATE
+    from .stamp_assets import resolve,pdf_assets
+    paper=RealizationPaper.objects.filter(document_id=uuid(data["document"]),document__organization=org,document__status="prepared").select_related("document").first()
+    if not paper:raise Reject("not_found",404)
+    if paper.template!=TEMPLATE:raise Reject("unsupported_template",409)
+    if RealizationIllustratedCopy.objects.filter(paper=paper).exists():raise Reject("copy_already_reserved",409)
+    r=paper.document
+    if r.data.get("demo") is not False:raise Reject("print_images_require_live_profile",409)
+    if r.year!=timezone.localdate().year:raise Reject("paper_number_year_review_required",409)
+    d=paper_snapshot(r)
+    if hashlib.sha256(print_paper_specimen(d,activated=True)).hexdigest()!=paper.digest:raise Reject("paper_reproducibility_failed",409)
+    selected=resolve(org,data["print_assets"])
+    if not selected:raise Reject("invalid_print_assets")
+    pdf=print_paper_specimen(d,activated=True,illustrations=pdf_assets(selected))
+    copy=RealizationIllustratedCopy.objects.create(paper=paper,template=COPY_TEMPLATE,digest=hashlib.sha256(pdf).hexdigest(),**selected)
+    return {"id":str(r.pk),"copy_ready":True,"template":copy.template}
+
+@require_POST
+def copy_reserve(request,org_id):
+    return mutation(request,org_id,"realization-copy-reserve",["document","print_assets"],reserve_copy)
+
+@require_GET
+def copy_download(request,org_id,doc_id):
+    import hashlib
+    from .models import RealizationIllustratedCopy
+    from .realization_paper import print_paper_specimen,TEMPLATE,COPY_TEMPLATE
+    from .stamp_assets import pdf_assets,KINDS
+    from .pdf import protected
+    def snap(org):
+        c=RealizationIllustratedCopy.objects.filter(paper__document_id=doc_id,paper__document__organization=org,paper__document__status="prepared").select_related("paper__document","stamp","signature").first()
+        if not c:raise Reject("not_found",404)
+        if c.template!=COPY_TEMPLATE or c.paper.template!=TEMPLATE:raise Reject("unsupported_template",409)
+        selected={k:getattr(c,k) for k in KINDS if getattr(c,k)}
+        if not selected or any(a.kind!=k or a.organization_id!=org.id for k,a in selected.items()):raise Reject("invalid_print_assets",409)
+        return {"data":paper_snapshot(c.paper.document),"digest":c.digest,"images":pdf_assets(selected)}
+    def render(s):
+        pdf=print_paper_specimen(s["data"],activated=True,illustrations=s["images"])
+        if hashlib.sha256(pdf).hexdigest()!=s["digest"]:raise Reject("paper_reproducibility_failed",409)
+        return pdf
+    return protected(request,org_id,snap,render,lambda s:f"realization-copy-{s['data']['kind']}-{day(s['data']['date']).year}-{s['data']['number']}.pdf",roles=("owner","editor"))

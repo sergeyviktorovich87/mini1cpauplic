@@ -41,17 +41,19 @@ python scripts/test_public_demo_fixture.py
 python scripts/test_print_assets_rollback_guard.py
 python scripts/test_historical_vat_rollback_guard.py
 python scripts/test_paper_rollback_guard.py
+python scripts/test_illustrated_copy_guard.py
 python scripts/test_paper_specimen.py "$work/test-paper-specimen"
 python deploy/auto-update/tests/test_updater.py
 python deploy/auto-update/tests/test_public_channel.py
 # Real HTTPS browser fixture, independent DB per browser.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$work/key.pem" -out "$work/cert.pem" -subj /CN=localhost -addext subjectAltName=DNS:localhost >/dev/null 2>&1
 for browser in chromium webkit; do
- for scenario in test_login_browser test_web_browser test_inn_lookup_browser test_inn_lookup_real_browser test_appearance_browser test_catalog_picker_browser test_settings_browser test_workspace_browser test_stamp_browser test_realization_browser test_journal_browser test_historical_vat_browser; do
+ for scenario in test_login_browser test_web_browser test_inn_lookup_browser test_inn_lookup_real_browser test_appearance_browser test_catalog_picker_browser test_settings_browser test_workspace_browser test_stamp_browser test_realization_browser test_journal_browser test_realization_copy_browser test_historical_vat_browser; do
  fixture=0; [[ "$scenario" != test_stamp_browser && "$scenario" != test_historical_vat_browser ]] || fixture=1
  realization_fixture=0; [[ "$scenario" != test_realization_browser && "$scenario" != test_journal_browser ]] || realization_fixture=1
+ copy_fixture=0; [[ "$scenario" != test_realization_copy_browser ]] || copy_fixture=1
  lookup_fixture=0; [[ "$scenario" != test_inn_lookup_real_browser ]] || lookup_fixture=1
- MINI_INN_FIXTURE="$lookup_fixture" MINI_REALIZATION_FIXTURE="$realization_fixture" MINI_STAMP_FIXTURE="$fixture" MINI_HOST=localhost MINI_DB="$work/browser-$browser-$scenario.sqlite3" python -u scripts/test_web_fixture.py "$work/cert.pem" "$work/key.pem" >"$work/fixture.log" 2>&1 &
+ MINI_COPY_FIXTURE="$copy_fixture" MINI_INN_FIXTURE="$lookup_fixture" MINI_REALIZATION_FIXTURE="$realization_fixture" MINI_STAMP_FIXTURE="$fixture" MINI_HOST=localhost MINI_DB="$work/browser-$browser-$scenario.sqlite3" python -u scripts/test_web_fixture.py "$work/cert.pem" "$work/key.pem" >"$work/fixture.log" 2>&1 &
  pid=$!
  for i in $(seq 1 50); do
   grep -qx TEST_READY "$work/fixture.log" && break
