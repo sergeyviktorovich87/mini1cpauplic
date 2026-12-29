@@ -159,7 +159,7 @@ def mutation(request,org_id,route,keys,action,roles=("owner","editor"),optional=
     except (ValueError,TypeError,KeyError,UnicodeError):return reply({"error":"invalid_input"},400)
     try:
         with transaction.atomic():
-            if route in ("invoice","issue"):fresh_issue_actor(request)
+            if route in ("invoice","issue","realization-copy-reserve"):fresh_issue_actor(request)
             org=member(request,org_id)
             if not org:return reply({"error":"not_found"},404)
             if not access(request.user,org,roles):return reply({"error":"forbidden"},403)

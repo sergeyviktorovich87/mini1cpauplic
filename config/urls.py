@@ -48,6 +48,7 @@ urlpatterns += workspace_patterns
 from ledger import realization
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations",realization.documents),path("api/v1/orgs/<uuid:org_id>/realizations/prepare",realization.finalize),path("api/v1/orgs/<uuid:org_id>/realizations/discard",realization.discard),path("api/v1/orgs/<uuid:org_id>/realizations/<uuid:doc_id>",realization.detail),path("api/v1/orgs/<uuid:org_id>/realizations/<uuid:doc_id>/preview",realization.preview)]
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations/paper",realization.paper_reserve),path("api/v1/orgs/<uuid:org_id>/realizations/<uuid:doc_id>/paper",realization.paper_download)]
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations/copy",realization.copy_reserve),path("api/v1/orgs/<uuid:org_id>/realizations/<uuid:doc_id>/copy",realization.copy_download)]
 from ledger.updates import updates
 urlpatterns += [path("api/v1/updates", updates)]
 from ledger.web import shell

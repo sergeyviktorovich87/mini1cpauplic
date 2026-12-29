@@ -261,3 +261,16 @@ class RealizationPaper(models.Model):
     template=models.CharField(max_length=32)
     digest=models.CharField(max_length=64)
     created_at=models.DateTimeField(auto_now_add=True)
+
+
+class RealizationIllustratedCopy(models.Model):
+    """Separate immutable graphical copy; neither signature nor original paper."""
+    paper=models.OneToOneField(RealizationPaper,on_delete=models.PROTECT,related_name="illustrated_copy")
+    stamp=models.ForeignKey(PrintAsset,on_delete=models.PROTECT,null=True,related_name="+")
+    signature=models.ForeignKey(PrintAsset,on_delete=models.PROTECT,null=True,related_name="+")
+    template=models.CharField(max_length=32)
+    digest=models.CharField(max_length=64)
+    created_at=models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(stamp__isnull=False)|models.Q(signature__isnull=False),name="realization_copy_assets_nonempty")]

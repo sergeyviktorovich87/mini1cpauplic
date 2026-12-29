@@ -5,7 +5,7 @@ from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.lib.pagesizes import A4,landscape
 from reportlab.lib.units import mm
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate,Spacer,KeepTogether,Table,TableStyle
+from reportlab.platypus import SimpleDocTemplate,Spacer,KeepTogether,Table,TableStyle,Image
 from .realization_print import p,table,identity,vat_note
 from .pdf import fmt_date,qty,money,amount_words,REG,BOLD
 from .finance import Reject,MAX,day,integer,string,total_for,uuid
@@ -14,6 +14,7 @@ from .realization import KEYS,META_KEYS,TRANSFER_KEYS,realization_vat,transfer_d
 from django.utils import timezone
 
 TEMPLATE="realization-paper-v1"
+COPY_TEMPLATE="realization-copy-v1"
 
 def section(rows,widths):
     t=Table(rows,colWidths=widths,hAlign="LEFT",splitByRow=1)
@@ -106,8 +107,20 @@ class NumberedCanvas(pdfcanvas.Canvas):
             self.__dict__.update(state);self.saveState();self.setFont(REG,7);self.drawRightString(self._pagesize[0]-12*mm,7*mm,f"Страница {self._pageNumber} из {n}");self.restoreState();super().showPage()
         super().save()
 
-def print_paper_specimen(d, *, activated=False):
+def illustrated_seller_assets(images):
+    # These are deliberately separated from all handwritten signature slots.
+    result=[Spacer(1,5),p("Графические изображения продавца (не подпись)",8,True)]
+    for kind,label,maxw,maxh in (("stamp","Изображение печати",65,65),("signature","Изображение подписи",100,35)):
+        if kind in images:
+            im=Image(BytesIO(images[kind]))
+            scale=min(maxw/im.imageWidth,maxh/im.imageHeight)
+            im.drawWidth=im.imageWidth*scale;im.drawHeight=im.imageHeight*scale;im.hAlign="LEFT"
+            result.extend([p(label,8),im])
+    return result
+
+def print_paper_specimen(d, *, activated=False, illustrations=None):
     require_snapshot(d,activated=activated)
+    if illustrations is not None and (d["demo"] or not illustrations or set(illustrations)-{"stamp","signature"}):raise Reject("invalid_print_assets")
     wide=d["kind"]=="upd2";pagesize=landscape(A4) if wide else A4; width=760 if wide else 510
     title=("УНИВЕРСАЛЬНЫЙ ПЕРЕДАТОЧНЫЙ ДОКУМЕНТ" if wide else "АКТ ВЫПОЛНЕННЫХ РАБОТ (ОКАЗАННЫХ УСЛУГ)")+" № "+str(d["number"])
     story=[p(title,13 if wide else 12,True)]
@@ -139,12 +152,15 @@ def print_paper_specimen(d, *, activated=False):
         story += [p("Сведения о приёмке / замечания: ______________________________________________",9),p("_________________________________________________________________________",9)]
         l=sign_block("Исполнитель — сдал работы",d["seller_position"],d["seller_name"],d["seller_authority"])
         r=sign_block("Заказчик — принял работы",d["buyer_position"],d["buyer_name"],d["buyer_authority"])
+    if illustrations is not None:l+=illustrated_seller_assets(illustrations)
     story += [Spacer(1,6),KeepTogether([section([[l,r]],[width/2,width/2])]),Spacer(1,5),p("Печать на бумаге для собственноручной подписи. Электронных подписей нет. Экземпляр не подтверждает принятие до подписания.",8)]
     buf=BytesIO();doc=SimpleDocTemplate(buf,pagesize=pagesize,leftMargin=12*mm,rightMargin=12*mm,topMargin=15*mm,bottomMargin=15*mm,title=title,author="Мини-1С")
     fingerprint=hashlib.sha256(json.dumps(d,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:12].upper()
+    if illustrations is not None:
+        fingerprint=hashlib.sha256((fingerprint+COPY_TEMPLATE+"".join(k+hashlib.sha256(v).hexdigest() for k,v in sorted(illustrations.items()))).encode()).hexdigest()[:12].upper()
     short_title=("УПД-2" if wide else "Акт работ")+" № "+str(d["number"])
     def footer(canvas,doc):
-        canvas.saveState();canvas.setFont(BOLD,8);canvas.drawCentredString(pagesize[0]/2,pagesize[1]-8*mm,"ДЕМО • НЕ ДЛЯ УЧЁТА" if d["demo"] else "НЕ ПОДПИСАН • ДЛЯ СОБСТВЕННОРУЧНОЙ ПОДПИСИ")
+        canvas.saveState();canvas.setFont(BOLD,8);canvas.drawCentredString(pagesize[0]/2,pagesize[1]-8*mm,"КОПИЯ С ИЗОБРАЖЕНИЯМИ • НЕ ПОДПИСАНА" if illustrations is not None else "ДЕМО • НЕ ДЛЯ УЧЁТА" if d["demo"] else "НЕ ПОДПИСАН • ДЛЯ СОБСТВЕННОРУЧНОЙ ПОДПИСИ")
         canvas.setFont(REG,7);canvas.drawString(12*mm,7*mm,short_title+" · ID формы: "+fingerprint+" · плановая дата: "+fmt_date(d["date"]));canvas.restoreState()
     doc.build(story,onFirstPage=footer,onLaterPages=footer,canvasmaker=NumberedCanvas)
     return buf.getvalue()

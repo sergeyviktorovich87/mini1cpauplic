@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="mini-paper-guard-") as d:
     run("shell","-c",code)
     assert inspect_state(db)=="safe"
     assert inspect_state(db,same_schema=True)=="unknown"
-    run("migrate","--noinput")
+    run("migrate","ledger","0021","--noinput")
     assert inspect_state(db)=="safe"
     assert inspect_state(db,same_schema=True)=="safe"
     with sqlite3.connect(db) as conn:
