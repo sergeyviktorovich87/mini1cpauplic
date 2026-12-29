@@ -1,0 +1,80 @@
+name: Mini1C exact alpha34 external writer supplemental audit
+on:
+  push:
+    branches: [audit/mini1c-alpha34-writer]
+permissions: {}
+jobs:
+  ancestor-writer:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/audit/mini1c-alpha34-writer' && github.event_name == 'push' &&
+      !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d537063027c4689ab0ac02184ab32284655ec036
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact package and old state bind ancestor guard
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$(git rev-parse HEAD)" == d537063027c4689ab0ac02184ab32284655ec036 ]]
+          old=9587b529335426af16de453a047e0e4b16a8442a
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$(git rev-parse HEAD) $old" ]]
+          python3 deploy/release/package.py --commit "$old" --version 0.1.1-alpha33 --out "$RUNNER_TEMP/old-assets"
+          python3 deploy/release/package.py --commit "$(git rev-parse HEAD)" --version 0.1.1-alpha34 --out "$RUNNER_TEMP/new-assets"
+          oldzip="$RUNNER_TEMP/old-assets/Mini-1C-v0.1.1-alpha33-pilot.zip"
+          newzip="$RUNNER_TEMP/new-assets/Mini-1C-v0.1.1-alpha34-pilot.zip"
+          [[ "$(sha256sum "$oldzip" | cut -d' ' -f1)" == 6273c60d81e621fdb552c07bfcb16dadf31f01a18b89b101f2c667e5b999532f ]]
+          [[ "$(sha256sum "$newzip" | cut -d' ' -f1)" == a9f0e26358bc582ac214d96853094386c3ceb3aa1742ef12dca4cd545f70fda7 ]]
+          [[ "$(unzip -p "$newzip" mini1c/MANIFEST.sha256 | sha256sum | cut -d' ' -f1)" == 224c51bfb348af8e0bc47d2c1fc9215e0897f977f3ca70347b71ee29d5fb3edf ]]
+          # Copy only the test harness; the package and installer remain byte-identical.
+          [[ "$(sha256sum scripts/test_release_rollout.sh | cut -d' ' -f1)" == f9306458fb45b63b76cffe89c840672b2edb3df2ea48d618b21249311b04b357 ]]
+          export HARNESS="$RUNNER_TEMP/ancestor-writer-audit.sh"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          s=Path('scripts/test_release_rollout.sh').read_text()
+          # Replace the equal-mount fixture with the harder ancestor-mount fixture.
+          old='extra_id=$(docker run -d --name mini1c-rollout-extra-writer --network none --read-only -v "$PWD/state:/data" "$old_id" sleep 600)'
+          new='''guard="$work/new/mini1c/scripts/upd_footer_guard.py"
+           [[ "$(python3 "$guard" state/mini.sqlite3 state)" == old ]] || die 'unexpected initial footer graph'
+           prior_fp=$(python3 "$guard" state/mini.sqlite3 fingerprint)
+           mkdir -p -m 0700 backups
+           mkdir -m 0700 backups/audit-prior
+           chown 10001:10001 backups/audit-prior
+           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -u 10001:10001 -v "$PWD/state:/data" -v "$PWD/backups/audit-prior:/backup" "$old_id" python /app/scripts/backup.py /data/mini.sqlite3 /backup/before.sqlite3
+           [[ "$(python3 "$guard" backups/audit-prior/before.sqlite3 fingerprint)" == "$prior_fp" ]] || die 'prior backup verification failed'
+           backup_inventory(){ find backups -type f -name before.sqlite3 -print0 | sort -z | xargs -0 -r sha256sum; }
+           prior_backups=$(backup_inventory)
+           extra_id=$(docker run -d --name mini1c-rollout-extra-writer --network none --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,src=$PWD,dst=/mnt/ancestor" "$old_id" sleep 600)'''
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          old=' # Fresh schema must be unaffected; then remove ONLY disposable extra writer.'
+          new=''' [[ "$(docker inspect -f '{{range .Mounts}}{{println .Source .RW}}{{end}}' "$extra_id")" == "$PWD true" ]] || die 'external writer has unexpected bind mount'
+           [[ "$(python3 "$guard" state/mini.sqlite3 state)" == old ]] || die '0023 graph altered despite writer refusal'
+           [[ "$(python3 "$guard" state/mini.sqlite3 fingerprint)" == "$prior_fp" ]] || die 'live rows changed despite writer refusal'
+           [[ "$(backup_inventory)" == "$prior_backups" ]] || die 'durable DB backup inventory changed despite writer refusal'
+           ! grep -Fxq "MINI_ROLLBACK_${old_version}_OK" "$work/extra.log" || die 'unsafe auto restart claimed'
+          '''+old
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          old=' echo MINI_REAL_EXTRA_WRITER_BLOCKED_WITHOUT_MUTATION_OK'
+          new=''' [[ "$(python3 "$guard" state/mini.sqlite3 state)" == old ]] || die 'old graph changed after fixture recovery'
+           echo MINI_REAL_0023_ANCESTOR_WRITER_FINGERPRINT_AND_BACKUPS_UNCHANGED_OK
+           exit 0'''
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          Path(os.environ['HARNESS']).write_text(s)
+          PY
+          bash -n "$HARNESS"
+          marker="$RUNNER_TEMP/mini1c-disposable-run"
+          printf 'MINI1C_DISPOSABLE:%s:%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$marker"
+          sudo env MINI_TEST_ACTIVE_WORKSPACES=1 GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            bash "$HARNESS" "$oldzip" 0.1.1-alpha33 "$newzip" 0.1.1-alpha34 'python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2' "$marker" | tee "$RUNNER_TEMP/writer-audit.log"
+          grep -Fxq MINI_REAL_0023_ANCESTOR_WRITER_FINGERPRINT_AND_BACKUPS_UNCHANGED_OK "$RUNNER_TEMP/writer-audit.log"
