@@ -286,3 +286,81 @@ class RealizationIllustratedCopy(models.Model):
 
     class Meta:
         constraints=[models.CheckConstraint(condition=models.Q(stamp__isnull=False)|models.Q(signature__isnull=False),name="realization_copy_assets_nonempty")]
+
+# Bank evidence: immutable, no financial movement is created by import.
+class BankAccount(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    organization=models.ForeignKey(Organization,on_delete=models.PROTECT)
+    account=models.CharField(max_length=20)
+    bic=models.CharField(max_length=9)
+    bank=models.CharField(max_length=110)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['organization','account'],name='bank_unique_org_account')]
+
+class BankStatementImport(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    account=models.ForeignKey(BankAccount,on_delete=models.PROTECT)
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    start=models.DateField()
+    end=models.DateField()
+    opening=models.PositiveBigIntegerField()
+    closing=models.PositiveBigIntegerField()
+    incoming=models.PositiveBigIntegerField()
+    outgoing=models.PositiveBigIntegerField()
+    file_hash=models.CharField(max_length=64)
+    content_hash=models.CharField(max_length=64)
+    count=models.PositiveIntegerField()
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['account','file_hash'],name='bank_unique_raw_import'),models.UniqueConstraint(fields=['account','content_hash'],name='bank_unique_normalized_import'),models.CheckConstraint(condition=models.Q(start__lte=models.F('end')),name='bank_import_period'),models.CheckConstraint(condition=models.Q(closing=models.F('opening')+models.F('incoming')-models.F('outgoing')),name='bank_import_balance')]
+
+class BankOperation(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    account=models.ForeignKey(BankAccount,on_delete=models.PROTECT)
+    date=models.DateField()
+    document_date=models.DateField()
+    direction=models.CharField(max_length=3)
+    amount=models.PositiveBigIntegerField()
+    number=models.CharField(max_length=100)
+    doc_type=models.CharField(max_length=80)
+    payer=models.JSONField()
+    receiver=models.JSONField()
+    purpose=models.TextField()
+    fingerprint=models.CharField(max_length=64)
+    occurrence=models.PositiveIntegerField()
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['account','fingerprint','occurrence'],name='bank_unique_operation_occurrence'),models.CheckConstraint(condition=models.Q(direction__in=['in','out'],amount__gt=0,occurrence__gt=0),name='bank_operation_valid')]
+        indexes=[models.Index(fields=['account','date'],name='bank_account_date')]
+
+class BankStatementItem(models.Model):
+    import_record=models.ForeignKey(BankStatementImport,on_delete=models.PROTECT)
+    operation=models.ForeignKey(BankOperation,on_delete=models.PROTECT)
+    ordinal=models.PositiveIntegerField()
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['import_record','ordinal'],name='bank_unique_import_ordinal'),models.UniqueConstraint(fields=['import_record','operation'],name='bank_unique_import_operation')]
+
+class BankReconciliationReview(models.Model):
+    """Immutable explicitly confirmed reconciliation inputs, NOT posted finance."""
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    organization=models.ForeignKey(Organization,on_delete=models.PROTECT)
+    party=models.ForeignKey(Party,on_delete=models.PROTECT)
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    baseline=models.DateField()
+    start=models.DateField()
+    end=models.DateField()
+    source_digest=models.CharField(max_length=64)
+    preview_digest=models.CharField(max_length=64)
+    ready_revision=models.PositiveBigIntegerField()
+    evidence=models.JSONField()
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(baseline__lte=models.F('start'),start__lte=models.F('end')),name='bank_review_period')]
+
+class BankReconciliationSnapshot(models.Model):
+    """Frozen structured calculation; not issued/signed act or financial movement."""
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    review=models.OneToOneField(BankReconciliationReview,on_delete=models.PROTECT)
+    digest=models.CharField(max_length=64)
+    data_digest=models.CharField(max_length=64)
+    data=models.JSONField()
+    created_at=models.DateTimeField(auto_now_add=True)

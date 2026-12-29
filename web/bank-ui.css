@@ -1,0 +1,88 @@
+/* Approved business journal. Use the organization's existing appearance tokens. */
+.bank-account-period{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,1.3fr);gap:18px;align-items:end;margin-bottom:16px}
+.bank-period{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end;min-width:0}
+.bank-account-period input,.bank-account-period select{min-width:0}
+.bank-metrics,.bank-import-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.bank-import-metrics{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.bank-metric{display:grid;gap:7px;min-width:0;padding:14px 15px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.bank-metric>span{font-size:.77rem;line-height:1.35;color:var(--muted)}
+.bank-metric>strong{font-variant-numeric:tabular-nums;font-size:clamp(1rem,1.7vw,1.38rem);overflow-wrap:anywhere;line-height:1.2}
+.bank-metric.in strong,.bank-sum.in,.bank-status.in,.bank-verified,.bank-equation{color:var(--green)}
+.bank-metric.total strong{color:var(--accent-dark)}
+.bank-metric.review strong,.bank-status.review{color:var(--amber)}
+.bank-warning{padding:14px;border:1px solid var(--warning-line);border-radius:12px;background:var(--warning-bg);color:var(--amber);margin:0 0 16px}
+.bank-warning p{margin:4px 0 0;color:var(--muted)}
+.bank-list{padding:0 16px 14px;min-width:0}
+.bank-filter-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:0 -16px;padding:0 16px}
+.bank-filter-tabs button{min-height:44px;background:transparent;color:var(--muted);border:0;border-bottom:3px solid transparent;padding:8px 11px;font-size:.81rem;white-space:normal}
+.bank-filter-tabs button.on{border-bottom-color:var(--accent);color:var(--accent-dark);font-weight:700}
+.bank-search{display:flex;min-width:0;align-items:center;gap:8px;padding:12px 0;flex-wrap:wrap}
+.bank-search input{flex:1;min-width:120px}
+.bank-search>span,.bank-page-count{font-size:.75rem;color:var(--muted)}
+.bank-search svg{color:var(--muted)}
+.bank-results{min-width:0}
+.bank-table-wrap{width:100%;min-width:0}
+.bank-table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;font-size:.83rem;color:var(--ink)}
+.bank-table th,.bank-table td{padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.bank-table th{background:var(--chrome);color:var(--muted);font-size:.74rem;line-height:1.2}
+.bank-table th:first-child{width:13%}.bank-table th:nth-child(2){width:15%}.bank-table th:nth-child(3){width:37%}.bank-table th:nth-child(4){width:19%}.bank-table th:nth-child(5){width:16%}
+.bank-table td:last-child,.bank-table th:last-child{padding-right:3px}
+.bank-table .bank-party{line-height:1.35}
+.bank-doc span,.bank-party span{display:block;color:var(--muted);font-size:.76rem;margin-top:3px;white-space:pre-wrap}
+.bank-sum{font-weight:700; font-variant-numeric:tabular-nums;white-space:normal}
+.bank-status{font-size:.74rem;font-weight:700;color:var(--muted)}
+.bank-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:12px}
+.bank-pagination .btn{min-height:42px}
+.bank-empty{padding:30px 8px;text-align:center}
+.bank-import-history{margin-top:16px}
+.bank-import-history summary{cursor:pointer;font-weight:700;color:var(--ink)}
+.bank-history-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:.8rem;flex-wrap:wrap}
+.bank-history-row span{color:var(--muted)}
+.bank-footnote{font-size:.76rem;margin-top:18px}
+.bank-import-dialog{width:min(760px,calc(100% - 24px));max-width:760px;max-height:min(820px,calc(100dvh - 24px))}
+.bank-import-dialog .modal-inner{min-width:0}
+.bank-import-stage{display:grid;gap:12px}
+.bank-import-block{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.bank-import-block h3{margin:0 0 6px;font-size:1rem;overflow-wrap:anywhere}
+.bank-import-block p{margin:5px 0 8px}
+.bank-import-block input{margin-top:8px}
+.bank-import-title,.bank-import-actions{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.bank-verified{font-size:.8rem;font-weight:700;display:flex;gap:4px;align-items:center;flex-shrink:0}
+.bank-verified svg{width:15px;height:15px}
+.bank-equation{font-size:.88rem;font-weight:700;overflow-wrap:anywhere;margin-top:8px}
+.bank-import-actions{position:sticky;bottom:0;padding:8px 0;background:var(--solid);z-index:1}
+.bank-import-actions .btn{min-height:44px}
+.bank-import-status{color:var(--red);margin:6px 0 0;font-weight:700}
+.bank-import-stage .bank-warning{margin:0}
+@media(max-width:900px){
+ .bank-account-period{grid-template-columns:1fr;gap:10px;padding:12px}
+ .bank-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .bank-table th,.bank-table td{padding:10px 6px}
+ .bank-list{padding-left:12px;padding-right:12px}
+ .bank-filter-tabs{margin-left:-12px;margin-right:-12px;padding:0 12px;gap:2px}
+}
+@media(max-width:540px){
+ .bank-period{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .bank-period button{grid-column:1/-1}
+ .bank-filter-tabs button{font-size:.75rem;min-height:42px;padding:7px 6px;flex:1 1 43%}
+ .bank-search>span{width:100%;text-align:right}
+ .bank-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .bank-table,.bank-table tbody{display:block;width:100%}
+ .bank-table tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+ .bank-table td{padding:0;border:0}
+ .bank-table .bank-date{grid-column:1;grid-row:1;color:var(--muted);font-size:.76rem}
+ .bank-table .bank-sum{grid-column:2;grid-row:1;text-align:right}
+ .bank-table .bank-doc{grid-column:1/-1;grid-row:2;display:flex;gap:6px;align-items:baseline}
+ .bank-table .bank-doc span{margin:0}
+ .bank-table .bank-party{grid-column:1/-1;grid-row:3}
+ .bank-table .bank-status{grid-column:1/-1;grid-row:4}
+ .bank-pagination{flex-wrap:wrap}
+ .bank-pagination .bank-page-count{order:-1;width:100%;text-align:center}
+ .bank-metric{padding:11px}
+ .bank-import-dialog{width:calc(100% - 18px);max-height:calc(100dvh - 18px)}
+ .bank-import-metrics{gap:6px}
+ .bank-import-metrics .bank-metric{padding:9px}
+ .bank-import-metrics .bank-metric span{font-size:.69rem}
+ .bank-import-actions .btn{font-size:.78rem;padding:10px;overflow-wrap:anywhere}
+ .bank-import-actions{align-items:stretch}
+}

@@ -32,7 +32,7 @@ async function api(path,method="GET",body=null,key=null,actor=user?.actor,timeou
 }
 const base=()=> "orgs/"+org.id+"/";
 const canWrite=()=>org&&["owner","editor"].includes(org.role);
-function clear(){if(typeof journalFilters!=="undefined")journalFilters=null;apHide();removeGate();workspaceId=null;workspaceView=false;workspaceChooserStatus="";settingsMode=null;settingsOrigin=null;settingsReturnTab="home";user=null;org=null;snapshot=null;pending=null;resetEditor();orgDemo=null;orgProfileReady=null;shellKey="";drawerNode=null;app.hidden=false;app.replaceChildren();observeMobilebar(null)}
+function clear(){if(typeof resetBank==="function")resetBank();if(typeof journalFilters!=="undefined")journalFilters=null;apHide();removeGate();workspaceId=null;workspaceView=false;workspaceChooserStatus="";settingsMode=null;settingsOrigin=null;settingsReturnTab="home";user=null;org=null;snapshot=null;pending=null;resetEditor();orgDemo=null;orgProfileReady=null;shellKey="";drawerNode=null;app.hidden=false;app.replaceChildren();observeMobilebar(null)}
 async function session(){let s;try{s=await api("session","GET",null,null,null)}catch(e){apHide();throw e}if(!s.authenticated){const uncertain=!!pending;clear();login();if(uncertain)alert("Сессия истекла. После входа проверьте предыдущую операцию.");return false}if(user&&(s.actor!==user.actor||s.appearance_scope!==user.appearance_scope)){const uncertain=!!pending;clear();login();alert(uncertain?"Аккаунт изменился. После входа проверьте результат предыдущей операции.":"Аккаунт изменился. Войдите снова.");return false}user=s;org=s.organizations.find(x=>x.id===org?.id)||null;syncWorkspace();if(!foregroundCheck&&!document.hidden)apRestore();return true}
 
 // Local appearance preferences. No organization, document or photo ever leaves this browser.
@@ -623,6 +623,7 @@ async function load(){
  else app.replaceChildren(panel(text("Обновление данных…")));
  try{if(!await session())return}catch(e){shellKey="";app.replaceChildren(panel(text("Нет связи с сервером."),button("Повторить",()=>run(load))));throw e}
  if(!org||!same()){orgDemo=null;orgProfileReady=null;shellKey="";chooseOrg();return}
+ if(requested.tab==="bank"){await loadBank(requested,same);return}
  let p,profile=null;
  try{
   let params=new URLSearchParams({page:String(requested.page)});
@@ -698,8 +699,8 @@ async function sendPending(){
  }catch{if(p.issuing){tab="home";page=1}app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
 }
 function renderPending(){app.replaceChildren(panel(el("h2",{},"Результат операции неизвестен"),text("Ответ сервера потерян. Не создавайте новую операцию. Повтор проверки отправит тот же запрос без дублирования."),button("Повторить тот же запрос",()=>run(sendPending),true),text("Если закрыть приложение, сначала проверьте список операций после нового входа.")))}
-const HEADS={realizations:"Реализация",home:"Главная",invoices:"Счета",drafts:"Счета",buyers:"Контрагенты",catalog:"Номенклатура",profile:"Реквизиты","statement-documents":"Акты сверки"};
-const NAV=[["home","Главная","home"],["invoices","Счета","doc"],["realizations","Реализация","doc"],["statement-documents","Акты сверки","balance"],["buyers","Контрагенты","people"],["catalog","Номенклатура","box"]];
+const HEADS={bank:"Банк и выписки",realizations:"Реализация",home:"Главная",invoices:"Счета",drafts:"Счета",buyers:"Контрагенты",catalog:"Номенклатура",profile:"Реквизиты","statement-documents":"Акты сверки"};
+const NAV=[["home","Главная","home"],["invoices","Счета","doc"],["realizations","Реализация","doc"],["bank","Банк и выписки","bank"],["statement-documents","Акты сверки","balance"],["buyers","Контрагенты","people"],["catalog","Номенклатура","box"]];
 const ROLE={owner:"Владелец",editor:"Редактор",viewer:"Просмотр"};
 const ICONS={stamp:"M4 20h16M3 16v-2a2 2 0 0 1 2-2h4V9a4 4 0 1 1 6 0v3h4a2 2 0 0 1 2 2v2Z",comment:"M5 18a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4Z",trash:"M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7",eye:"M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",eyeoff:"m3 3 18 18M10.6 6.1 12 6c6.3 0 10 6 10 6a17 17 0 0 1-3.4 3.8M6.1 7.8C3.5 9.5 2 12 2 12s3.7 6 10 6c1 0 2-.1 2.9-.5",fingerprint:"M4.6 8a8 8 0 0 1 14.8 0M3 11v2a19 19 0 0 1 0 3M6 17c0-3.8-1-8 3.5-10a6 6 0 0 1 8.5 5.5c0 3 0 5-1 7.5M9 21c1.3-3.5 1-5.7 1-8a2 2 0 1 1 4 0c0 4 0 6-1 9M6 20l.5-2",gear:"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z",platform:"M3 4h18v16H3zM3 10h18M7 15h4",photo:"M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M15 8h.01",palette:"M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a6 6 0 0 0 0-12M7 10h.01M10 6h.01M15 7h.01",menu:"M4 6h16M4 12h16M4 18h10",back:"m15 5-7 7 7 7",close:"m6 6 12 12M18 6 6 18",right:"m9 6 6 6-6 6",down:"m6 9 6 6 6-6",plus:"M12 4v16M4 12h16",home:"m3 10 9-7 9 7M5 10v11h5v-7h4v7h5V10",doc:"M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h8",draft:"M5 3h14v18H5zM8 8h8M8 12h8M8 16h5",people:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a4 4 0 0 1 0 7M18 15a5 5 0 0 1 4 5v1",box:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",balance:"M3 7h18M12 3v18M7 21h10M6 7l-4 8h8zM18 7l-4 8h8z",bank:"M3 9 12 3l9 6H3ZM5 11v7m5-7v7m5-7v7m5-7v7M3 21h18M3 18h18",shield:"m12 2 8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6zM8 12l3 3 5-6",logout:"M10 3H4v18h6M10 12h12l-5-5m5 5-5 5",dots:"M5 12h.01M12 12h.01M19 12h.01",search:"M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 6 6",filter:"M4 6h16M7 12h10M10 18h4",refresh:"M20 11a8 8 0 1 0-2 6M20 5v6h-6",check:"m5 12 4 4L19 6",calendar:"M4 5h16v16H4zM8 3v4M16 3v4M4 10h16"};
 function icon(k){
@@ -904,7 +905,7 @@ function sideContents(drawer=false){
   el("div",{class:"side-scroll"},
    el("div",{class:"side-brand"},el("img",{src:"/brand.svg",alt:"",width:"40",height:"40"}),el("div",{class:"side-brand-copy"},el("strong",{},"Мини-1С")),drawer?icoButton("Закрыть меню","close",()=>closeDrawer()):null),
    el("div",{class:"org-picker"},workspacesEnabled()&&currentWorkspace()?text(currentWorkspace().name):null,field("Организация",select)),
-   el("nav",{"aria-label":"Документы"},NAV.map((n,i)=>i===4?[el("div",{class:"side-nav-divider","aria-hidden":"true"}),navLink(...n)]:navLink(...n)))),
+   el("nav",{"aria-label":"Документы"},NAV.map((n,i)=>n[0]==="buyers"?[el("div",{class:"side-nav-divider","aria-hidden":"true"}),navLink(...n)]:navLink(...n)))),
   el("div",{class:"side-fixed"},el("button",{type:"button",class:"navlink settings-entry"+(active?" on":""),"aria-current":active?"page":null,click:settingsNavigation},icon("gear"),el("span",{},"Настройки"),icon("right")),
    el("div",{class:"side-bottom"},el("div",{class:"role-mark"},icon("people"),el("div",{},el("b",{},ROLE[org?.role]||"Пользователь"),el("span",{},"Мой аккаунт")))))
  ]
@@ -1048,6 +1049,7 @@ function newStatementAction(){
 function render(){
  if(pending){renderPending();return}
  resetEditor();const content=ensureShell(),data=snapshot;syncShell();
+ if(tab==="bank"){renderBank(content,data);return}
  if(tab==="realizations"){renderRealizations(content,data);return}
  if(tab==="home"){renderJournal(content,data);return}
  const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():tab==="statement-documents"?newStatementAction():canWrite()&&tab!=="profile"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;

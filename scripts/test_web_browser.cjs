@@ -30,7 +30,7 @@ try{
   assert.equal(await button("Новый счёт").count(),1)}
  const menuNames=async root=>await root.getByRole("navigation",{name:"Документы"}).getByRole("button").allTextContents();
  const desktopMenu=await menuNames(p.locator(".mini-side"));
- const approvedMenu=["Главная","Счета","Реализация","Акты сверки","Контрагенты","Номенклатура"];
+ const approvedMenu=["Главная","Счета","Реализация","Банк и выписки","Акты сверки","Контрагенты","Номенклатура"];
  assert.deepEqual(desktopMenu,approvedMenu);
  assert.equal(await button("Настройки",p.locator(".mini-side")).count(),1);
  if(process.env.MINI_INVOICE_SCREENSHOTS)await p.screenshot({path:process.env.MINI_INVOICE_SCREENSHOTS+"/home-"+(process.env.MINI_BROWSER||"chromium")+"-1440.png"});
