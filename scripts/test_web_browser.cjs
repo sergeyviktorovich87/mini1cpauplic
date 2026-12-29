@@ -46,7 +46,7 @@ try{
  const previousViewport=p.viewportSize();
  try{
   for(const width of [320,390,720,1440]){await p.setViewportSize({width,height:844});
-   for(const theme of ['light','dark'])for(const opacity of [80,85,100]){
+   for(const theme of ['light','dark'])for(const opacity of [55,60,65,70,75,80,85,100]){
     await p.evaluate(({theme,opacity})=>{document.documentElement.dataset.miniTheme=theme;document.documentElement.dataset.miniOpacity=String(opacity);window.scrollTo(0,0)},{theme,opacity});
     if(width<=760)await p.waitForFunction(()=>document.querySelector('.invoice-mobile-header')?.hasAttribute('data-mini-at-top'));
     const rendered=await p.evaluate(()=>{
@@ -146,11 +146,21 @@ try{
  await p.getByRole("button",{name:buyer,exact:true}).click();await button("Сверка").click();await button("Показать").click();
  await p.getByText("demo-payment",{exact:false}).waitFor();const act=p.waitForEvent("download");await button("Скачать акт PDF").click();assert.equal((await act).suggestedFilename(),"statement.pdf");
  assert.equal(await p.evaluate(()=>localStorage.length),0);assert.equal(await p.evaluate(()=>sessionStorage.length),0);
- await button("Назад",p.locator(".mini-mobilebar")).click();await guard("Контрагенты");await nav("Главная");await guard("Главная");await screenSet("dashboard-filled");
+ await button("Назад",p.locator(".mini-mobilebar")).click();await guard("Контрагенты");
+ await nav("Акты сверки");await guard("Акты сверки");await button("Создать акт сверки").waitFor();await layout();
+ let actPosts=0;const trackActs=r=>{if(r.method()==="POST"&&new URL(r.url()).pathname.endsWith("/statement-documents"))actPosts++};p.on("request",trackActs);
+ await button("Создать акт сверки").click();const chooseActBuyer=p.getByRole("dialog",{name:"Контрагент"});await chooseActBuyer.waitFor();
+ await chooseActBuyer.getByRole("button",{name:buyer,exact:true}).waitFor();await p.keyboard.press("Escape");await chooseActBuyer.waitFor({state:"detached"});assert.equal(actPosts,0);
+ await button("Создать акт сверки").click();await chooseActBuyer.waitFor();await chooseActBuyer.getByRole("button",{name:buyer,exact:true}).click();await guard("Сверка · "+buyer);assert.equal(actPosts,0);
+ await button("Показать").click();await button("Сохранить акт").waitFor();assert.equal(actPosts,0);
+ await button("Сохранить акт").click();await guard("Сохранить акт сверки");assert.equal(actPosts,0);
+ await button("Сохранить").click();await guard("Акты сверки");await p.locator(".record-row").filter({hasText:buyer}).waitFor();assert.equal(actPosts,1);p.off("request",trackActs);
+ await nav("Главная");await guard("Главная");await screenSet("dashboard-filled");
  await button("Открыть меню").click();await button("Настройки",p.getByRole("dialog",{name:"Меню"})).click();await guard("Настройки");await button("Выйти из аккаунта").click();await button("Войти").waitFor();
  assert.equal(await p.getByText(buyer,{exact:true}).count(),0);
  await login("viewer","test-demo-password-V3");assert.equal(await button("Новый счёт").count(),0);await nav("Счета");await guard("Счета");await button("Открыть счёт № 1").click();await guard("Счёт № 1");
  for(const width of [390,720,1440]){await p.setViewportSize({width,height:844});await layout();assert.equal(await button("Записать оплату").count(),0);assert.equal(await button("Новый счёт").count(),0);assert.equal(await button("Действия со счётом").count(),0);assert.equal(await button("Скачать PDF").count(),1)}
+ await nav("Акты сверки");await guard("Акты сверки");assert.equal(await button("Создать акт сверки").count(),0);await p.locator(".record-row").filter({hasText:buyer}).click();await button("Скачать PDF акта").waitFor();assert.equal(await button("Исправить акт").count(),0);await nav("Счета");await guard("Счета");await button("Открыть счёт № 1").click();await guard("Счёт № 1");
  phase="foreground-revoke";
  // Real membership revocation on disposable loopback fixture. Browser routing
  // cannot reliably intercept same-origin session GET in WebKit. Do not fake the

@@ -34,11 +34,16 @@ if(engine===chromium)options.args=["--no-sandbox"];
   await p.evaluate(()=>delete document.hidden)
  }
  await button("Добавить",r).click();await d.waitFor({state:"detached"})};
- await login("a","test-demo-password-A1");await nav("Реализация");await title("Реализация");
+ await login("a","test-demo-password-A1");await nav("Настройки");await title("Настройки");await button("Реквизиты организации").click();await title("Реквизиты");
+ await p.locator('input[name="realization_seller_position"]').fill("Директор");await p.locator('input[name="realization_seller_name"]').fill("Иванов И.И.");await p.locator('input[name="realization_seller_authority"]').fill("Доверенность 1");
+ const presetResponse=p.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/profile"));await button("Сохранить").click();assert.equal((await presetResponse).status(),201);await title("Реквизиты");
+ await (await button("К настройкам").isVisible()?button("К настройкам"):button("Назад",p.locator(".mini-mobilebar"))).click();await title("Настройки");
+ await (await button("К работе").isVisible()?button("К работе"):button("Назад",p.locator(".mini-mobilebar"))).click();await title("Главная");await nav("Реализация");await title("Реализация");
  for(const width of [320,390,720,1440]){await p.setViewportSize({width,height:844});await layout()}
  await p.setViewportSize({width:320,height:844});await p.evaluate(()=>Object.assign(document.documentElement.dataset,{miniTheme:"dark",miniAccent:"blue",miniSize:"125"}));await layout();
  const posts=[];p.on("request",r=>{if(r.method()==="POST"&&r.url().includes("/realizations"))posts.push(r.postDataJSON())});
  await chooseNew("Акт выполненных работ");await title("Новый акт");await layout();
+ assert.equal(await field("seller_name").inputValue(),"Иванов И.И.");assert.equal(await field("seller_position").inputValue(),"Директор");assert.equal(await field("buyer_name").inputValue(),"");
  await chooseParty();
  // Historical test of January document for December work, no future issuance.
  await field("date").fill("2026-01-04");await field("event_date").fill("2025-12-31");await field("period_from").fill("2025-12-01");await field("period_to").fill("2025-12-31");await field("location").fill("Демо объект: 4 лифта");await field("contract").fill("Договор ТО");
@@ -50,7 +55,9 @@ if(engine===chromium)options.args=["--no-sandbox"];
  await button("Открыть Акт № 1").click();await title("Акт № 1");assert.match(await p.locator("main").innerText(),/Доверенность 1/);
  const dl=p.waitForEvent("download");await button("Скачать PDF проекта").click();assert.match((await dl).suggestedFilename(),/realization-preview-1.pdf/);
  await button("Назад").click();await title("Реализация");
- await chooseNew("УПД");await title("Новый УПД-2");await chooseParty();await chooseCatalog("Трос","0,23",true);await fillSign();
+ await chooseNew("УПД");await title("Новый УПД-2");await chooseParty();await chooseCatalog("Трос","0,23",true);
+ p.once("dialog",d=>d.accept());await button("Грузоотправитель — продавец").click();await idle();assert.equal(await field("consignor").inputValue(),"A");
+ p.once("dialog",d=>d.accept());await button("Грузополучатель — покупатель").click();await idle();assert.equal(await field("consignee").inputValue(),"ДЕМО УК");assert.equal(await field("received_date").inputValue(),"");assert.equal(await field("buyer_name").inputValue(),"");await fillSign();
  await field("contract").fill("Договор поставки");
  for(const [key,value] of Object.entries({consignor:"Отправитель",consignor_address:"Адрес 1",consignee:"Получатель",consignee_address:"Адрес 2",seller_responsible_position:"Директор",seller_responsible_name:"Иванов И.И.",buyer_responsible_position:"Директор",buyer_responsible_name:"Петров П.П."}))await field(key).fill(value);
  await layout();assert.match(await p.locator(".real-form-total").innerText(),/908,50/);await screenSet("realization-upd-form");

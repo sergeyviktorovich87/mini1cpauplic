@@ -2,7 +2,8 @@
 import os,sqlite3,subprocess,sys,tempfile
 from pathlib import Path
 from illustrated_copy_guard import probe
-root=Path(os.environ.get("MINI_GUARD_TEST_SOURCE",Path(__file__).resolve().parents[1])).resolve()
+from historical_fixture_source import historical_fixture_source
+root = historical_fixture_source()
 with tempfile.TemporaryDirectory(prefix="mini-illustrated-guard-") as work:
     db=Path(work)/"test.sqlite3"
     env=dict(os.environ,MINI_DB=str(db),MINI_HOST="testserver",MINI_PRODUCTION="0",MINI_SECRET_KEY="synthetic-test-root-only-not-for-production-123456789",PYTHONDONTWRITEBYTECODE="1")

@@ -60,6 +60,8 @@ def validate(org,d):
         # Only exact full-invoice source linking in this phase; never infer or split.
         fields=("name","unit","qty","price","total")
         if i.contract!=contract or i.vat!=vat or [dict((k,l[k]) for k in fields) for l in lines]!=list(i.lines.order_by("position").values(*fields)):raise Reject("invoice_mismatch",409)
+        for source,line in zip(i.lines.select_related("classification").order_by("position"),lines):
+            if hasattr(source,"classification") and source.classification.kind!=line["kind"]:raise Reject("invoice_line_kind_mismatch",409)
     signers={k:string(d[k],90,True) for k in ("seller_position","seller_name","buyer_position","buyer_name")}
     clean=dict(party=str(p.id),invoice=str(i.id) if i else None,invoice_reference={"number":i.number,"date":i.date.isoformat()} if i else None,kind=kind,date=issued_date.isoformat(),event_date=event.isoformat(),number=number,contract=contract,vat=vat,lines=lines,total=total,vat_total=vat_total,**signers)
     if "transfer" in d:

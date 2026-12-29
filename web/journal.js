@@ -22,7 +22,7 @@ function journalAction(){
  const kind=journalState().register;
  return pageAction(kind==="act"?"Новый акт":"Новый УПД",()=>run(()=>realForm(kind)))
 }
-function journalBuyer(pick=null,selected=journalState().party){
+function journalBuyer(pick=null,selected=journalState().party,{includeArchived=false}={}){
  if(!navigationAllowed())return;
  const scope=realScope();
  const input=el("input",{type:"search",placeholder:"Начните вводить название","aria-label":"Поиск контрагента",maxlength:150});
@@ -41,7 +41,7 @@ function journalBuyer(pick=null,selected=journalState().party){
   try{
    const data=await readDocumentData(scope,"buyers?"+new URLSearchParams({page:String(pg),q:term}),currentDocumentScope);
    if(!data||!dialog.open||n!==seq||term!==input.value.trim())return;
-   const rows=data.rows.filter(p=>!pick||!p.archived);
+   const rows=data.rows.filter(p=>!pick||includeArchived||!p.archived);
    status.textContent=rows.length?"":data.count&&pick?"Нет действующих на этой странице":"Нет совпадений";
    for(const p of rows)list.append(el("button",{type:"button",class:"record-row",click:()=>choose(p)},
     el("div",{},el("b",{},p.name),p.details?.inn?text("ИНН "+p.details.inn):null,p.archived?text("Архив"):null),icon(p.id===selected?"check":"right")));

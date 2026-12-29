@@ -7,7 +7,8 @@ import tempfile
 from pathlib import Path
 from historical_vat_rollback_guard import inspect_state
 
-root = Path(__file__).resolve().parents[1]
+from historical_fixture_source import historical_fixture_source
+root = historical_fixture_source()
 code = '''
 from ledger.tests import setup_org
 from ledger.models import Party, InvoiceDraft, Invoice

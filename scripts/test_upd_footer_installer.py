@@ -14,15 +14,15 @@ print('INSTALLER_SYNTAX_OK')
 cleanup=fn('cleanup() {','trap cleanup EXIT')
 with tempfile.TemporaryDirectory() as d:
  d=Path(d)
- for case,flag,forbid in [('safe','MINI_ROLLBACK_0.1.1-alpha33_OK',False),('unknown_graph','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('v2_paper_without_copy','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('v2_copy','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('row_drift','MINI_ROLLBACK_DENIED_ROW_DRIFT',True),('writer','MINI_MAINTENANCE_STOP_UNCONFIRMED',True),('workspace_drift','MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED',True),('backup_unverified','MINI_ROLLBACK_DENIED_BACKUP',True),('no_trial','MINI_ROLLBACK_DENIED_ROW_DRIFT',True)]:
+ for case,flag,forbid in [('safe','MINI_ROLLBACK_0.1.1-alpha34_OK',False),('unknown_graph','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('typed_draft','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('typed_issued','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('seller_defaults','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('row_drift','MINI_ROLLBACK_DENIED_ROW_DRIFT',True),('writer','MINI_MAINTENANCE_STOP_UNCONFIRMED',True),('workspace_drift','MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED',True),('backup_unverified','MINI_ROLLBACK_DENIED_BACKUP',True),('no_trial','MINI_ROLLBACK_DENIED_ROW_DRIFT',True)]:
   r=run('''
 cd "$TEMP_TEST"
 stopped=1
 stopped_workspace=scope
 stopped_fingerprint=fp
 trial_old_verified=1
-old=mini1c:0.1.1-alpha33
-old_version=0.1.1-alpha33
+old=mini1c:0.1.1-alpha34
+old_version=0.1.1-alpha34
 old_id=verified
 env_backup=env-backup
 trial=/path/not/our/trial
@@ -30,8 +30,8 @@ trial=/path/not/our/trial
 stop_for_guard(){ [[ "$SCENARIO" != writer ]]; }
 workspace_guard(){ true; }
 workspace_snapshot(){ if [[ "$SCENARIO" == workspace_drift ]];then echo drift;else echo scope;fi; }
-footer_guard(){
- if [[ "$3" == old-compatible ]];then [[ "$SCENARIO" != unknown_graph && "$SCENARIO" != v2_paper_without_copy && "$SCENARIO" != v2_copy ]]
+combined_guard(){
+ if [[ "$3" == old-compatible ]];then [[ "$SCENARIO" != unknown_graph && "$SCENARIO" != typed_draft && "$SCENARIO" != typed_issued && "$SCENARIO" != seller_defaults ]]
  elif [[ "$3" == fingerprint ]];then if [[ "$SCENARIO" == row_drift ]];then echo drift;else echo fp;fi
  else return 1;fi
 }
@@ -58,3 +58,36 @@ docker(){
 '''+writer+'\nstate_writers_stopped\n',{'TEMP_TEST':str(d),'MOUNT':src_mount})
   assert (r.returncode==0)==expect,(name,r.stdout,r.stderr)
   print('WRITER_POLICY_OK',name)
+# Readback-only retry after a confirmed stop. All Docker commands mocked;
+# old single-read implementation fails the transient/stale-readback test.
+start=s.index('stop_for_guard() {')
+stop=s[start:s.index('if [[ "$old" != "$new" ]];then',start)]
+with tempfile.TemporaryDirectory() as d:
+ d=Path(d)
+ for case,ok,checks,queries in [('stale',True,1,2),('stable',True,1,1),('persistent',False,0,5),('invalid',False,0,1),('query_error',False,0,1),('writer',False,1,1),('stop_error',False,0,0)]:
+  for file in ('stops','queries','writer_checks'):(d/file).write_text('0')
+  r=run('''
+cd "$TEMP_TEST"
+bump(){ n=$(cat "$1");printf '%s' "$((n+1))" > "$1"; }
+sleep(){ true; }
+docker(){
+ if [[ "$*" == 'compose stop app' ]];then bump stops;[[ "$SCENARIO" != stop_error ]];return;fi
+ if [[ "$*" == 'compose ps -q app' ]];then
+  bump queries
+  case "$SCENARIO" in
+   query_error) return 9;;
+   invalid) echo 'not-a-container';;
+   persistent) echo abcd1234efab;;
+   stale) if [[ $(cat queries) == 1 ]];then echo abcd1234efab;fi;;
+  esac
+  return 0
+ fi
+ return 19
+}
+state_writers_stopped(){ bump writer_checks;[[ "$SCENARIO" != writer ]]; }
+'''+stop+'\nstop_for_guard\n',{'SCENARIO':case,'TEMP_TEST':str(d)})
+  assert (r.returncode==0)==ok,(case,r.stdout,r.stderr)
+  assert int((d/'stops').read_text())==1
+  assert int((d/'queries').read_text())==queries
+  assert int((d/'writer_checks').read_text())==checks
+  print('STOP_READBACK_POLICY_OK',case)

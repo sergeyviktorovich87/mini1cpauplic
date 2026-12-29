@@ -89,6 +89,14 @@ class InvoiceLine(models.Model):
             models.CheckConstraint(condition=models.Q(price__lte=999999999999,total__lte=999999999999),name="line_amount_range"),
         ]
 
+class InvoiceLineClassification(models.Model):
+    """Optional immutable kind at issuance; absent on legacy or unknown lines."""
+    line=models.OneToOneField(InvoiceLine,on_delete=models.PROTECT,related_name="classification")
+    kind=models.CharField(max_length=8)
+    code=models.CharField(max_length=30,blank=True,default="")
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(kind__in=["goods","service"]),name="invoice_line_kind_valid")]
+
 class Movement(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
     party=models.ForeignKey(Party,on_delete=models.PROTECT)
@@ -114,6 +122,10 @@ class OrganizationProfile(models.Model):
     organization=models.OneToOneField(Organization,on_delete=models.PROTECT)
     data=models.JSONField()
     demo=models.BooleanField(default=True)
+    # Defaults for new realization drafts only, never part of invoice/seller snapshots.
+    realization_seller_position=models.CharField(max_length=90,blank=True,default="",db_default="")
+    realization_seller_name=models.CharField(max_length=90,blank=True,default="",db_default="")
+    realization_seller_authority=models.CharField(max_length=190,blank=True,default="",db_default="")
 
 class PartyDetails(models.Model):
     party=models.OneToOneField(Party,on_delete=models.PROTECT)
