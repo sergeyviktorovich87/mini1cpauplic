@@ -51,6 +51,27 @@ urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations/paper",realization.
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations/copy",realization.copy_reserve),path("api/v1/orgs/<uuid:org_id>/realizations/<uuid:doc_id>/copy",realization.copy_download)]
 from ledger.updates import updates
 urlpatterns += [path("api/v1/updates", updates)]
+from ledger import bank
+urlpatterns += [
+ path("api/v1/orgs/<uuid:org_id>/bank/accounts",bank.accounts),
+ path("api/v1/orgs/<uuid:org_id>/bank/journal",bank.journal),
+ path("api/v1/orgs/<uuid:org_id>/bank/preview",bank.preview),
+ path("api/v1/orgs/<uuid:org_id>/bank/commit",bank.commit),
+]
+from ledger import reconciliation_reviews as br
+urlpatterns += [
+ path("api/v1/orgs/<uuid:org_id>/bank/reconciliation/inventory",br.inventory),
+ path("api/v1/orgs/<uuid:org_id>/bank/reconciliation/review",br.confirm_review),
+ path("api/v1/orgs/<uuid:org_id>/bank/reconciliation/review/<uuid:review_id>",br.review_detail),
+ path("api/v1/orgs/<uuid:org_id>/bank/reconciliation/snapshot",br.save_snapshot),
+ path("api/v1/orgs/<uuid:org_id>/bank/reconciliation/snapshot/<uuid:snapshot_id>",br.snapshot_detail),
+]
+
+
+
+from ledger import reconciliation_preview_pdf as br_print
+urlpatterns += [
+ path("api/v1/orgs/<uuid:org_id>/bank/reconciliation/snapshot/<uuid:snapshot_id>/preview.pdf",br_print.preview_pdf),
+]
 from ledger.web import shell
 urlpatterns += [path("",shell),path("<path:asset>",shell)]
-

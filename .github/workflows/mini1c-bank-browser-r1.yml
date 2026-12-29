@@ -1,0 +1,115 @@
+name: Mini1C bank browser candidate (read only)
+on:
+  push:
+    branches: [candidate/mini1c-bank-browser-r1]
+permissions:
+  contents: read
+concurrency:
+  group: mini1c-bank-browser-r1
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/candidate/mini1c-bank-browser-r1' &&
+      github.event_name == 'push' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - name: Checkout exact candidate without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source and tests against reviewed patch origins
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+          BASE_TREE: 0a1b0be1201a671eee619f0cd05615932fd3d0a9
+          BANK_PATCH_SHA: 4797b3313711b54cb37a0df16d2a7120fbe54045473b5258c4cdbb7a57cf4e3b
+          TEST_PATCH_SHA: 5468c3f4af8d03988f3eb7a05e0d3e7dfb613d6f1d9bccddc0a9ad36a7483a25
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]
+          [[ "$(git rev-parse "$BASE_SHA^{tree}")" == "$BASE_TREE" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          workflow=.github/workflows/mini1c-bank-browser-r1.yml
+          for f in "$workflow" scripts/test_bank_full_browser_runner.py scripts/test_bank_full_fixture.py scripts/test_bank_full_browser.cjs; do
+            [[ "$(git diff --name-status "$BASE_SHA" HEAD -- "$f")" == $'A\t'"$f" ]]
+            [[ "$(git ls-tree HEAD -- "$f" | cut -d' ' -f1)" == 100644 ]]
+          done
+          # Everything outside these four new test files must equal the reviewed
+          # bank source patch on top of the exact published alpha35 commit.
+          actual=$(git -c core.quotePath=true diff --binary --abbrev=7 --no-ext-diff --no-renames "$BASE_SHA" HEAD -- . \
+            ':(exclude).github/workflows/mini1c-bank-browser-r1.yml' \
+            ':(exclude)scripts/test_bank_full_browser_runner.py' \
+            ':(exclude)scripts/test_bank_full_fixture.py' \
+            ':(exclude)scripts/test_bank_full_browser.cjs' | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "$BANK_PATCH_SHA" ]]
+          # The test-only patch was produced with a deterministic unified diff
+          # rather than Git blob index headers; reconstruct exactly that format.
+          python3 - <<'PY'
+          import difflib,hashlib,os,pathlib
+          names=['scripts/test_bank_full_browser_runner.py','scripts/test_bank_full_fixture.py','scripts/test_bank_full_browser.cjs']
+          chunks=[]
+          for path in names:
+              data=pathlib.Path(path).read_text(encoding='utf-8')
+              chunks.append(f'diff --git a/{path} b/{path}\nnew file mode 100644\n'+''.join(difflib.unified_diff([],data.splitlines(keepends=True),fromfile='/dev/null',tofile='b/'+path)))
+          assert hashlib.sha256(''.join(chunks).encode()).hexdigest()==os.environ['TEST_PATCH_SHA']
+          PY
+          printf 'BANK_BROWSER_EXACT_CANDIDATE_OK %s %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+      - name: Install pinned synthetic browser-test prerequisites
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mini1c-ci"
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          python -m pip install -r requirements.txt
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.58.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          command -v pdftotext
+          command -v openssl
+      - name: Run actual synthetic HTTPS PWA browser and verify evidence
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          unset MINI_BROWSER_PATH
+          # Fresh local test database and certificate, synthetic fixture only.
+          proof="$RUNNER_TEMP/bank-browser-proof"
+          python scripts/test_bank_full_browser_runner.py --browser "$ENGINE" --proof "$proof" | tee "$RUNNER_TEMP/bank-browser.log"
+          grep -Fxq BANK_FULL_FIXTURE_HTTPS_OK "$RUNNER_TEMP/bank-browser.log"
+          grep -Fq "BANK_FULL_BROWSER_OK $ENGINE " "$RUNNER_TEMP/bank-browser.log"
+          grep -Fxq BANK_FULL_BROWSER_DB_OK "$RUNNER_TEMP/bank-browser.log"
+          for label in bank-empty bank-preview bank-journal bank-historic bank-reconcile-editor bank-reconcile-saved; do
+            for width in 390 720 1440; do
+              test -s "$proof/$label-$ENGINE-$width.png"
+            done
+          done
+          test -s "$proof/bank-preview-$ENGINE.pdf"
+          pdftotext -layout "$proof/bank-preview-$ENGINE.pdf" - | grep -F 'НЕ АКТ · НЕ ПОДПИСАН'
+          printf 'BANK_BROWSER_SYNTHETIC_PROOF_OK %s\n' "$ENGINE"
+      - name: Retain synthetic screenshots and preliminary PDF only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bank-browser-synthetic-${{ matrix.engine }}
+          path: |
+            ${{ runner.temp }}/bank-browser-proof/*.png
+            ${{ runner.temp }}/bank-browser-proof/*.pdf
+          if-no-files-found: error
+          retention-days: 7

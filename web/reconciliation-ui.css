@@ -1,0 +1,26 @@
+/* Guided evidence review: restrained, matching approved Mini1C panels. */
+.rr-layout{display:grid;gap:14px;min-width:0}
+.rr-layout>.panel{display:grid;gap:12px}
+.rr-layout .panel h2{margin:0;font-size:1.04rem}
+.rr-layout p{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.rr-layout .bank-warning{margin:0}
+.rr-actions,.rr-source-head,.rr-allocation-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;min-width:0;flex-wrap:wrap}
+.rr-grid,.rr-card-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.rr-card-controls:empty{display:none}
+.rr-layout input,.rr-layout select{min-width:0;max-width:100%}
+.rr-section summary{font-weight:700;cursor:pointer;line-height:1.35;color:var(--ink);padding:4px 0}
+.rr-page-body{display:grid;gap:10px}
+.rr-source-card{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);min-width:0}
+.rr-source-head b{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.rr-allocation{display:grid;gap:10px;padding:10px;border-top:1px solid var(--line)}
+.rr-allocations{display:grid;gap:8px;min-width:0}
+.rr-allocation-head .btn{min-height:38px;padding:6px 10px;font-size:.78rem}
+.rr-linked{color:var(--muted);font-size:.77rem}
+.rr-locked-row{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:9px}
+.rr-read-table{display:grid;min-width:0}
+.rr-read-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line);font-size:.8rem}
+.rr-read-row>*{min-width:0;overflow-wrap:anywhere}
+.rr-read-row p{font-size:.72rem;color:var(--muted)}
+.rr-totals{margin:0}
+@media(max-width:720px){.rr-grid,.rr-card-controls{grid-template-columns:1fr}.rr-layout>.panel{padding:12px}.rr-source-card{padding:10px}}
+@media(max-width:440px){.rr-actions .btn{flex:1 1 100%;min-height:44px}.rr-read-row{grid-template-columns:1fr 1fr}.rr-read-row>span{grid-row:1;grid-column:1/-1;color:var(--muted)}.rr-read-row>div{grid-row:2;grid-column:1/-1}.rr-read-row>b:before{display:block;color:var(--muted);font-size:.7rem;font-weight:400}.rr-read-row>b:nth-child(3):before{content:"Дебет"}.rr-read-row>b:nth-child(4):before{content:"Кредит"}}
