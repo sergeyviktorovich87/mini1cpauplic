@@ -47,8 +47,11 @@ const OA="10101010-1010-4010-8010-101010101010",OC="30303030-3030-4030-8030-3030
   await owner.getByLabel("Название рабочего аккаунта",{exact:true}).fill("Независимый аккаунт #3");await b(owner,"Создать аккаунт").click();await b(owner,"Создать организацию").waitFor();
   assert.equal(await b(owner,"Управление платформой").count(),0);await layout(owner);await denied(owner,OA);
   for(const name of ["Рабочая организация один","Рабочая организация два"]){
+   await owner.setViewportSize({width:name==="Рабочая организация один"?320:720,height:900});
    if(name==="Рабочая организация один")await b(owner,"Создать организацию").click();else await menu(owner,"Создать организацию");await h(owner,"Новая организация").waitFor();await owner.getByLabel("Название организации",{exact:true}).fill(name);
    await b(owner,"Создать организацию").click();await h(owner,"Реквизиты").waitFor();await stable(owner);
+   const visibleProfileHeading=async()=>{const v=await owner.evaluate(()=>{const bar=document.querySelector(".mini-mobilebar").getBoundingClientRect(),heading=document.querySelector("main h1").getBoundingClientRect();return {barBottom:bar.bottom,headingTop:heading.top,scrollY}});assert.ok(v.scrollY<=1&&v.headingTop>=v.barBottom-1,JSON.stringify(v))};
+   await visibleProfileHeading();
    assert.equal(await owner.getByLabel("Наименование",{exact:true}).inputValue(),name);assert.equal(await sel(owner,"demo").inputValue(),"false");
    // Fresh organization: actual secured profile search; no automatic save, preserves bank and private IP address.
    const legal=name==="Рабочая организация один",inn=legal?"1234567894":"123456789047";
@@ -64,8 +67,11 @@ const OA="10101010-1010-4010-8010-101010101010",OC="30303030-3030-4030-8030-3030
    await found.getByRole("button",{name:"Закрыть",exact:true}).click();
    assert.equal(await field("Адрес").inputValue(),"Ручной адрес");assert.equal(profilePosts.length,0);
    await b(owner,"Найти по ИНН").click();await found.waitFor();
-   await found.getByRole("button",{name:"Использовать указанные реквизиты",exact:true}).click();
+   await found.getByRole("button",{name:legal?"Использовать указанные реквизиты":"Готово",exact:true}).click();
    await found.waitFor({state:"detached"});
+   const notice=owner.locator("#notice");
+   await notice.getByText(legal?"Реквизиты заполнены в форме. Проверьте и сохраните вручную.":"ИП найден. Новых реквизитов нет. Недостающие данные заполните вручную.",{exact:true}).waitFor();
+   await owner.evaluate(()=>window.scrollTo(0,0));await visibleProfileHeading();
    assert.equal(await field("Наименование").inputValue(),name);
    assert.equal(await field("ИНН").inputValue(),inn);
    assert.equal(await field("КПП").inputValue(),legal?"123456789":"");

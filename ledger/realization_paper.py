@@ -15,6 +15,13 @@ from django.utils import timezone
 
 TEMPLATE="realization-paper-v1"
 COPY_TEMPLATE="realization-copy-v1"
+UPD_TEMPLATE="realization-paper-v2"
+UPD_COPY_TEMPLATE="realization-copy-v2"
+COPY_TEMPLATES={TEMPLATE:COPY_TEMPLATE,UPD_TEMPLATE:UPD_COPY_TEMPLATE}
+DISCLAIMER="Печать на бумаге для собственноручной подписи. Электронных подписей нет. Экземпляр не подтверждает принятие до подписания."
+
+def new_paper_template(kind):
+    return UPD_TEMPLATE if kind=="upd2" else TEMPLATE
 
 def section(rows,widths):
     t=Table(rows,colWidths=widths,hAlign="LEFT",splitByRow=1)
@@ -30,7 +37,7 @@ def exact_text(value,limit,empty=False):
 
 def require_snapshot(d, *, activated=False):
     # Strictly demo-only and not routed; old prepared templates always rejected.
-    if type(d)!=dict or d.get("template")!=TEMPLATE or d.get("kind") not in ("act","upd2") or type(d.get("demo"))!=bool:raise Reject("unsupported_paper_template",409)
+    if type(d)!=dict or d.get("template") not in COPY_TEMPLATES or d.get("kind") not in ("act","upd2") or (d["template"]==UPD_TEMPLATE and d["kind"]!="upd2") or type(d.get("demo"))!=bool:raise Reject("unsupported_paper_template",409)
     if not d["demo"] and not activated:raise Reject("paper_print_not_activated",409)
     required=KEYS|{"invoice_reference","seller","buyer","demo","template","total","vat_total"}
     if not required<=set(d)<=required|META_KEYS|{"transfer"}:raise Reject("invalid_paper_snapshot")
@@ -121,7 +128,7 @@ def illustrated_seller_assets(images):
 def print_paper_specimen(d, *, activated=False, illustrations=None):
     require_snapshot(d,activated=activated)
     if illustrations is not None and (d["demo"] or not illustrations or set(illustrations)-{"stamp","signature"}):raise Reject("invalid_print_assets")
-    wide=d["kind"]=="upd2";pagesize=landscape(A4) if wide else A4; width=760 if wide else 510
+    wide=d["kind"]=="upd2";footer_notice=d["template"]==UPD_TEMPLATE;pagesize=landscape(A4) if wide else A4; width=760 if wide else 510
     title=("УНИВЕРСАЛЬНЫЙ ПЕРЕДАТОЧНЫЙ ДОКУМЕНТ" if wide else "АКТ ВЫПОЛНЕННЫХ РАБОТ (ОКАЗАННЫХ УСЛУГ)")+" № "+str(d["number"])
     story=[p(title,13 if wide else 12,True)]
     if wide:story += [p("Статус: 2 | Передаточный документ. Не счёт-фактура.",10,True)]
@@ -153,14 +160,19 @@ def print_paper_specimen(d, *, activated=False, illustrations=None):
         l=sign_block("Исполнитель — сдал работы",d["seller_position"],d["seller_name"],d["seller_authority"])
         r=sign_block("Заказчик — принял работы",d["buyer_position"],d["buyer_name"],d["buyer_authority"])
     if illustrations is not None:l+=illustrated_seller_assets(illustrations)
-    story += [Spacer(1,6),KeepTogether([section([[l,r]],[width/2,width/2])]),Spacer(1,5),p("Печать на бумаге для собственноручной подписи. Электронных подписей нет. Экземпляр не подтверждает принятие до подписания.",8)]
+    story += [Spacer(1,6),KeepTogether([section([[l,r]],[width/2,width/2])])]
+    if not footer_notice:story += [Spacer(1,5),p(DISCLAIMER,8)]
     buf=BytesIO();doc=SimpleDocTemplate(buf,pagesize=pagesize,leftMargin=12*mm,rightMargin=12*mm,topMargin=15*mm,bottomMargin=15*mm,title=title,author="Мини-1С")
     fingerprint=hashlib.sha256(json.dumps(d,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:12].upper()
     if illustrations is not None:
-        fingerprint=hashlib.sha256((fingerprint+COPY_TEMPLATE+"".join(k+hashlib.sha256(v).hexdigest() for k,v in sorted(illustrations.items()))).encode()).hexdigest()[:12].upper()
+        fingerprint=hashlib.sha256((fingerprint+COPY_TEMPLATES[d["template"]]+"".join(k+hashlib.sha256(v).hexdigest() for k,v in sorted(illustrations.items()))).encode()).hexdigest()[:12].upper()
     short_title=("УПД-2" if wide else "Акт работ")+" № "+str(d["number"])
     def footer(canvas,doc):
         canvas.saveState();canvas.setFont(BOLD,8);canvas.drawCentredString(pagesize[0]/2,pagesize[1]-8*mm,"КОПИЯ С ИЗОБРАЖЕНИЯМИ • НЕ ПОДПИСАНА" if illustrations is not None else "ДЕМО • НЕ ДЛЯ УЧЁТА" if d["demo"] else "НЕ ПОДПИСАН • ДЛЯ СОБСТВЕННОРУЧНОЙ ПОДПИСИ")
+        if footer_notice:
+            # Body ends at 15 mm (plus frame padding); notice baseline at 11 mm,
+            # existing ID/page number at 7 mm. No table or signature is shrunk.
+            canvas.setFont(REG,8);canvas.drawString(12*mm,11*mm,DISCLAIMER)
         canvas.setFont(REG,7);canvas.drawString(12*mm,7*mm,short_title+" · ID формы: "+fingerprint+" · плановая дата: "+fmt_date(d["date"]));canvas.restoreState()
     doc.build(story,onFirstPage=footer,onLaterPages=footer,canvasmaker=NumberedCanvas)
     return buf.getvalue()

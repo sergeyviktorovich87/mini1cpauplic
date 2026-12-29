@@ -1,0 +1,60 @@
+"""Non-deployable test: exercise extracted rollback policy and Docker writer detection.
+No /opt, Docker, real data, updater, package or release modifications.
+"""
+import os, subprocess, tempfile
+from pathlib import Path
+src=Path(__file__).resolve().parents[1]/"deploy/update-pilot.sh"
+s=src.read_text()
+def fn(start,end):
+ return s[s.index(start):s.index(end)]
+def run(script,env=None):
+ return subprocess.run(['bash','-c',script],env=dict(os.environ,**(env or {})),capture_output=True,text=True)
+assert run('bash -n '+str(src)).returncode==0
+print('INSTALLER_SYNTAX_OK')
+cleanup=fn('cleanup() {','trap cleanup EXIT')
+with tempfile.TemporaryDirectory() as d:
+ d=Path(d)
+ for case,flag,forbid in [('safe','MINI_ROLLBACK_0.1.1-alpha33_OK',False),('unknown_graph','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('v2_paper_without_copy','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('v2_copy','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('row_drift','MINI_ROLLBACK_DENIED_ROW_DRIFT',True),('writer','MINI_MAINTENANCE_STOP_UNCONFIRMED',True),('workspace_drift','MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED',True),('backup_unverified','MINI_ROLLBACK_DENIED_BACKUP',True),('no_trial','MINI_ROLLBACK_DENIED_ROW_DRIFT',True)]:
+  r=run('''
+cd "$TEMP_TEST"
+stopped=1
+stopped_workspace=scope
+stopped_fingerprint=fp
+trial_old_verified=1
+old=mini1c:0.1.1-alpha33
+old_version=0.1.1-alpha33
+old_id=verified
+env_backup=env-backup
+trial=/path/not/our/trial
+[[ "$SCENARIO" != no_trial ]] || trial_old_verified=0
+stop_for_guard(){ [[ "$SCENARIO" != writer ]]; }
+workspace_guard(){ true; }
+workspace_snapshot(){ if [[ "$SCENARIO" == workspace_drift ]];then echo drift;else echo scope;fi; }
+footer_guard(){
+ if [[ "$3" == old-compatible ]];then [[ "$SCENARIO" != unknown_graph && "$SCENARIO" != v2_paper_without_copy && "$SCENARIO" != v2_copy ]]
+ elif [[ "$3" == fingerprint ]];then if [[ "$SCENARIO" == row_drift ]];then echo drift;else echo fp;fi
+ else return 1;fi
+}
+backup_ready(){ [[ "$SCENARIO" != backup_unverified ]]; }
+image_id(){ echo verified; }
+cp(){ echo MOCK_ENV_RESTORED; }
+docker(){ echo MOCK_OLD_APP_START; }
+live_ok(){ true; }
+live_mode_ok(){ true; }
+'''+cleanup+'\nfalse; cleanup\n',{'SCENARIO':case,'TEMP_TEST':str(d)})
+  assert r.returncode==1 and flag in r.stdout,(case,r.stdout,r.stderr)
+  assert ('MOCK_OLD_APP_START' not in r.stdout)==forbid,(case,r.stdout)
+  print('ROLLBACK_POLICY_OK',case)
+ writer=fn('state_writers_stopped() {','stop_for_guard() {')
+ (d/'state').mkdir()
+ for name,src_mount,expect in [('disjoint','/not/related',True),('state',str(d/'state'),False),('ancestor',str(d),False),('descendant',str(d/'state/file'),False),('root','/',False),('none','',True)]:
+  r=run('''
+cd "$TEMP_TEST"
+docker(){
+ if [[ "$1" == ps ]];then printf '%s\n' abcd1234efab
+ elif [[ "$1" == inspect ]];then printf '%s\n' "$MOUNT"
+ else return 1;fi
+}
+'''+writer+'\nstate_writers_stopped\n',{'TEMP_TEST':str(d),'MOUNT':src_mount})
+  assert (r.returncode==0)==expect,(name,r.stdout,r.stderr)
+  print('WRITER_POLICY_OK',name)

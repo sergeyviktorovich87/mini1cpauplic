@@ -256,11 +256,13 @@ def preview(request,org_id,doc_id):
 
 # Prepared project remains byte-for-byte unchanged. The new paper form is a
 # separate, explicit reservation referencing the immutable prepared data.
-def paper_snapshot(r):
-    from .realization_paper import TEMPLATE
+def paper_snapshot(r,template=None):
+    from .realization_paper import TEMPLATE,COPY_TEMPLATES
+    if template is None:template=TEMPLATE
+    if template not in COPY_TEMPLATES:raise Reject("unsupported_template",409)
     if r.data.get("template") not in ("realization-preview-v1","realization-preview-v2","realization-preview-v3"):
         raise Reject("unsupported_template",409)
-    d=dict(r.data,template=TEMPLATE)
+    d=dict(r.data,template=template)
     for k in ("seller_authority","buyer_authority","location"):
         d.setdefault(k,"")
     return d
@@ -268,7 +270,7 @@ def paper_snapshot(r):
 def reserve_paper(org,data):
     import hashlib
     from .models import RealizationPaper
-    from .realization_paper import print_paper_specimen,TEMPLATE
+    from .realization_paper import print_paper_specimen,new_paper_template
     r=RealizationDocument.objects.filter(organization=org,id=uuid(data["document"])).first()
     if not r:raise Reject("not_found",404)
     if RealizationPaper.objects.filter(document=r).exists():raise Reject("paper_already_reserved",409)
@@ -285,9 +287,10 @@ def reserve_paper(org,data):
     require_link_identity(r.invoice,r.data.get("seller"),r.data.get("buyer"),r.data.get("demo"))
     if not r.data.get("demo") and r.year!=timezone.localdate().year:
         raise Reject("paper_number_year_review_required",409)
-    d=paper_snapshot(r)
+    template=new_paper_template(r.kind)
+    d=paper_snapshot(r,template)
     pdf=print_paper_specimen(d,activated=True)
-    paper=RealizationPaper.objects.create(document=r,template=TEMPLATE,digest=hashlib.sha256(pdf).hexdigest())
+    paper=RealizationPaper.objects.create(document=r,template=template,digest=hashlib.sha256(pdf).hexdigest())
     return {"id":str(r.pk),"paper_ready":True,"template":paper.template}
 
 @require_POST
@@ -298,13 +301,13 @@ def paper_reserve(request,org_id):
 def paper_download(request,org_id,doc_id):
     import hashlib
     from .models import RealizationPaper
-    from .realization_paper import print_paper_specimen,TEMPLATE
+    from .realization_paper import print_paper_specimen,COPY_TEMPLATES
     from .pdf import protected
     def snap(org):
         p=RealizationPaper.objects.filter(document_id=doc_id,document__organization=org,document__status="prepared").select_related("document").first()
         if not p:raise Reject("not_found",404)
-        if p.template!=TEMPLATE:raise Reject("unsupported_template",409)
-        return {"data":paper_snapshot(p.document),"digest":p.digest}
+        if p.template not in COPY_TEMPLATES:raise Reject("unsupported_template",409)
+        return {"data":paper_snapshot(p.document,p.template),"digest":p.digest}
     def render(s):
         pdf=print_paper_specimen(s["data"],activated=True)
         if hashlib.sha256(pdf).hexdigest()!=s["digest"]:raise Reject("paper_reproducibility_failed",409)
@@ -314,21 +317,21 @@ def paper_download(request,org_id,doc_id):
 def reserve_copy(org,data):
     import hashlib
     from .models import RealizationPaper,RealizationIllustratedCopy
-    from .realization_paper import print_paper_specimen,TEMPLATE,COPY_TEMPLATE
+    from .realization_paper import print_paper_specimen,COPY_TEMPLATES
     from .stamp_assets import resolve,pdf_assets
     paper=RealizationPaper.objects.filter(document_id=uuid(data["document"]),document__organization=org,document__status="prepared").select_related("document").first()
     if not paper:raise Reject("not_found",404)
-    if paper.template!=TEMPLATE:raise Reject("unsupported_template",409)
+    if paper.template not in COPY_TEMPLATES:raise Reject("unsupported_template",409)
     if RealizationIllustratedCopy.objects.filter(paper=paper).exists():raise Reject("copy_already_reserved",409)
     r=paper.document
     if r.data.get("demo") is not False:raise Reject("print_images_require_live_profile",409)
     if r.year!=timezone.localdate().year:raise Reject("paper_number_year_review_required",409)
-    d=paper_snapshot(r)
+    d=paper_snapshot(r,paper.template)
     if hashlib.sha256(print_paper_specimen(d,activated=True)).hexdigest()!=paper.digest:raise Reject("paper_reproducibility_failed",409)
     selected=resolve(org,data["print_assets"])
     if not selected:raise Reject("invalid_print_assets")
     pdf=print_paper_specimen(d,activated=True,illustrations=pdf_assets(selected))
-    copy=RealizationIllustratedCopy.objects.create(paper=paper,template=COPY_TEMPLATE,digest=hashlib.sha256(pdf).hexdigest(),**selected)
+    copy=RealizationIllustratedCopy.objects.create(paper=paper,template=COPY_TEMPLATES[paper.template],digest=hashlib.sha256(pdf).hexdigest(),**selected)
     return {"id":str(r.pk),"copy_ready":True,"template":copy.template}
 
 @require_POST
@@ -339,16 +342,16 @@ def copy_reserve(request,org_id):
 def copy_download(request,org_id,doc_id):
     import hashlib
     from .models import RealizationIllustratedCopy
-    from .realization_paper import print_paper_specimen,TEMPLATE,COPY_TEMPLATE
+    from .realization_paper import print_paper_specimen,COPY_TEMPLATES
     from .stamp_assets import pdf_assets,KINDS
     from .pdf import protected
     def snap(org):
         c=RealizationIllustratedCopy.objects.filter(paper__document_id=doc_id,paper__document__organization=org,paper__document__status="prepared").select_related("paper__document","stamp","signature").first()
         if not c:raise Reject("not_found",404)
-        if c.template!=COPY_TEMPLATE or c.paper.template!=TEMPLATE:raise Reject("unsupported_template",409)
+        if c.paper.template not in COPY_TEMPLATES or c.template!=COPY_TEMPLATES[c.paper.template]:raise Reject("unsupported_template",409)
         selected={k:getattr(c,k) for k in KINDS if getattr(c,k)}
         if not selected or any(a.kind!=k or a.organization_id!=org.id for k,a in selected.items()):raise Reject("invalid_print_assets",409)
-        return {"data":paper_snapshot(c.paper.document),"digest":c.digest,"images":pdf_assets(selected)}
+        return {"data":paper_snapshot(c.paper.document,c.paper.template),"digest":c.digest,"images":pdf_assets(selected)}
     def render(s):
         pdf=print_paper_specimen(s["data"],activated=True,illustrations=s["images"])
         if hashlib.sha256(pdf).hexdigest()!=s["digest"]:raise Reject("paper_reproducibility_failed",409)

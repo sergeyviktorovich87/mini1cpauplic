@@ -21,13 +21,15 @@ python manage.py makemigrations --check --dry-run
 python manage.py test ledger --noinput
 command -v pdftotext >/dev/null || { echo "PDF acceptance requires poppler-utils" >&2; exit 1; }
 mkdir -p data
-for test in test_backup test_classic_geometry test_realization_geometry test_deploy_preflight test_import_cli test_pdf_render test_upgrade test_web_http test_lookup_proxy test_lookup_activation test_update_entrypoint; do
+for test in test_backup test_classic_geometry test_realization_geometry test_deploy_preflight test_import_cli test_pdf_render test_upgrade test_web_http test_lookup_proxy test_lookup_activation test_upd_footer_installer; do
  case "$test" in
   test_classic_geometry|test_realization_geometry|test_pdf_render) python "scripts/$test.py" "$work/$test" ;;
   *) python "scripts/$test.py" ;;
  esac
 done
 node scripts/test_web_client.cjs
+node scripts/test_own_profile_feedback_client.cjs
+node scripts/test_demo_header_client.cjs
 node scripts/test_real_discard_client.cjs
 node scripts/test_inn_lookup_ui.cjs
 node scripts/test_appearance_state.cjs
