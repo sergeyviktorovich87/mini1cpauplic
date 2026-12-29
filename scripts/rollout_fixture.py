@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic HTTPS business records and exact DB readback for disposable CI."""
-import json, os, sqlite3, subprocess, sys, uuid
+import hashlib, json, os, sqlite3, subprocess, sys, uuid
 from pathlib import Path
 mode, host, wd=sys.argv[1:]
 work=Path(wd)
@@ -66,6 +66,54 @@ def seed_paper():
     (work/"expect-paper").touch()
     check_api()
 
+def download_pdf(path,actor):
+    args=["curl","--silent","--show-error","--max-time","15","--resolve",f"{host}:443:127.0.0.1","--noproxy","*","-b",str(jar),"-H","Accept: application/pdf","-H",f"X-Mini-Actor: {actor}","-w","\n%{http_code}",f"https://{host}{path}"]
+    data,code=subprocess.check_output(args).rsplit(b"\n",1)
+    assert code==b"200" and data.startswith(b"%PDF-"),(path,code)
+    return hashlib.sha256(data).hexdigest()
+
+def seed_copies():
+    # Run only on the already-disposable rollout fixture; both exact images
+    # understand 0022. Existing demo paper/invoice snapshots remain untouched.
+    assert not (work/"copies.json").exists()
+    program="""
+import json
+from django.db import transaction
+from django.utils import timezone
+from ledger.models import Organization,OrganizationProfile,Party,PartyDetails,RealizationIllustratedCopy
+from ledger.realization import save_draft,reserve_paper,reserve_copy
+from ledger.stamp_assets import save
+from ledger.test_stamp_assets import acct,number,png
+with transaction.atomic():
+    assert not RealizationIllustratedCopy.objects.exists()
+    org=Organization.objects.get(name="A")
+    pr=OrganizationProfile.objects.get(organization=org);bic="123456789"
+    pr.demo=False
+    pr.data.update(inn=number("123456789",[2,4,10,3,5,9,4,6,8]),kpp="123456789",address="Адрес поставщика",bank="Синтетический банк",bic=bic,acc=acct(bic,"1234567890123456789"),corr=acct(bic,"1234567890123456789",True))
+    pr.save()
+    p=Party.objects.create(organization=org,name="Синтетический покупатель для копии")
+    PartyDetails.objects.create(party=p,data=dict(name=p.name,inn=number("987654321",[2,4,10,3,5,9,4,6,8]),kpp="",address="Адрес покупателя",phone="",email="",contract=""))
+    now=timezone.localdate().isoformat()
+    assets={"stamp":save(org,dict(kind="stamp",mime="image/png",image=png("red",size=(100,100))))["asset"],
+            "signature":save(org,dict(kind="signature",mime="image/png",image=png("blue",size=(300,45))))["asset"]}
+    for kind in ("act","upd2"):
+        d=dict(party=str(p.pk),invoice=None,kind=kind,date=now,event_date=now,number=None,contract="Договор 1",vat="none",lines=[dict(name="Монтаж",unit="усл",qty=230,price=395000,kind="service" if kind=="act" else "goods")],seller_position="Директор",seller_name="Иванов И.И.",buyer_position="",buyer_name="")
+        if kind=="upd2":d["transfer"]=dict(consignor="Поставщик",consignor_address="Адрес поставщика",consignee="Покупатель",consignee_address="Адрес покупателя",transport="",other_transfer="",received_date=None,other_receipt="",seller_responsible_position="Директор",seller_responsible_name="Иванов И.И.",buyer_responsible_position="",buyer_responsible_name="")
+        i=save_draft(org,{"draft":None,"document":d})["id"]
+        reserve_paper(org,{"document":i})
+        reserve_copy(org,{"document":i,"print_assets":assets})
+    # Rotate configured images; historical copies must retain the old images.
+    save(org,dict(kind="stamp",mime="image/png",image=png("green",size=(100,100))))
+    copies=[dict(id=str(c.paper.document_id),paper=c.paper.digest,copy=c.digest) for c in RealizationIllustratedCopy.objects.select_related("paper").order_by("id")]
+    assert len(copies)==2
+print(json.dumps(copies))
+"""
+    out=subprocess.check_output(["docker","compose","exec","-T","app","python","manage.py","shell","-c",program],cwd=base,text=True)
+    records=json.loads(out.splitlines()[-1])
+    assert len(records)==2
+    (work/"copies.json").write_text(json.dumps(records))
+    check_api()
+
 def check_api():
     ids=json.loads((work/"fixture.json").read_text())
     actor,org=login();assert org==ids["org"]
@@ -75,9 +123,19 @@ def check_api():
     if (work/"expect-paper").exists():
         paper=call(f"/api/v1/orgs/{org}/realizations/{ids['paper_document']}",actor=actor)
         assert paper["paper_ready"] is True
+    if (work/"copies.json").exists():
+        for row in json.loads((work/"copies.json").read_text()):
+            path=f"/api/v1/orgs/{org}/realizations/{row['id']}"
+            detail=call(path,actor=actor)
+            assert detail["paper_ready"] and detail["copy_ready"]
+            for kind in ("paper","copy"):
+                assert download_pdf(path+"/"+kind+"?revision="+str(detail["revision"]),actor)==row[kind]
     actor,other=login("b","test-demo-password-B2")
     assert other!=org
     call(route,actor=actor,status=404)
+    if (work/"copies.json").exists():
+        for row in json.loads((work/"copies.json").read_text()):
+            call(f"/api/v1/orgs/{org}/realizations/{row['id']}",actor=actor,status=404)
     if (work/"active-workspaces").exists():
         real=(work/"real-id").read_text()
         call(f"/api/v1/orgs/{real}/profile",actor=actor,status=404)
@@ -103,8 +161,12 @@ def snapshot(path):
         }
         if (work/"expect-paper").exists():
             queries["paper"]="SELECT * FROM ledger_realizationpaper ORDER BY document_id"
+        if (work/"copies.json").exists():
+            queries["illustrated"]="SELECT * FROM ledger_realizationillustratedcopy ORDER BY id"
+            # Capture immutable image bytes without serializing large BLOBs.
+            queries["print_assets"]="SELECT id,organization_id,kind,digest,hex(png),active,created_at FROM ledger_printasset ORDER BY id"
         financial={key:db.execute(sql).fetchall() for key,sql in queries.items()}
-        if "paper" in financial:assert len(financial["paper"])==1
+        if "paper" in financial:assert len(financial["paper"])==(3 if (work/"copies.json").exists() else 1)
         if (work/"active-workspaces").exists():
             for table in ("ledger_workspace","ledger_workspacemembership","ledger_platformadministrator","ledger_workspaceinvite","ledger_workspaceorganizationoperation"):
                 financial[table]=db.execute("SELECT * FROM "+table+" ORDER BY 1").fetchall()
@@ -121,6 +183,7 @@ def check(path, expect_all_new=False):
     previous={tuple(x) for x in saved["migrations"]}
     current={tuple(x) for x in now["migrations"]}
     assert previous<=current,"migration lost after upgrade/rollback"
+    if (work/"copies.json").exists():assert previous==current,"same-schema update changed migration graph"
     if expect_all_new:
         source=work/"new"/"mini1c"/"ledger"/"migrations"
         expected={p.stem for p in source.glob("*.py") if p.stem!="__init__"}
@@ -130,6 +193,8 @@ if mode=="seed":
     seed()
 elif mode=="seed-paper":
     seed_paper()
+elif mode=="seed-copies":
+    seed_copies()
 elif mode=="create-real":
     actor,_=login()
     session=call("/api/v1/session")

@@ -37,8 +37,8 @@ async function session(){let s;try{s=await api("session","GET",null,null,null)}c
 
 // Local appearance preferences. No organization, document or photo ever leaves this browser.
 // The authenticated actor is the existing server account id. Never infer it from local storage.
-const AP_DEFAULT=Object.freeze({theme:"light",accent:"violet",background:"mountains",opacity:97,size:100,density:"normal",photo:""});
-const AP_OPTIONS=Object.freeze({theme:["light","dark","system"],accent:["violet","blue","teal","ochre","slate"],background:["mountains","plain","photo"],opacity:[85,90,95,97,100],size:[85,90,95,100,105,110,115,120,125],density:["normal","compact"]});
+const AP_DEFAULT=Object.freeze({theme:"light",accent:"violet",background:"mountains",opacity:85,size:100,density:"normal",photo:""});
+const AP_OPTIONS=Object.freeze({theme:["light","dark","system"],accent:["violet","blue","teal","ochre","slate"],background:["mountains","plain","photo"],opacity:[80,85,90,95,97,100],size:[85,90,95,100,105,110,115,120,125],density:["normal","compact"]});
 const AP_MAX_PHOTO=700000; // encoded ASCII characters, <=525 kB decoded JPEG
 let appearanceActor=null,appearanceKey=null,appearanceApplied=null,appearanceCanvas=null,appearanceVersion=0,appearancePreviewRefresh=null;
 const appearanceMedia=window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -245,7 +245,7 @@ function apOpenVerified(){
   group("Тема",el("div",{class:"appearance-options"},option("theme","light","Светлая"),option("theme","dark","Тёмная"),option("theme","system","Системная"))),
   group("Цвет акцента",el("div",{class:"appearance-swatches"},Object.entries(colorNames).map(([v,l])=>option("accent",v,l,"appearance-swatch",{"data-swatch":v,title:l})))),
   group("Фон",el("div",{},el("div",{class:"appearance-backgrounds"},option("background","mountains","Набережная","appearance-bg-option",{"data-bg":"mountains"}),option("background","plain","Без фона","appearance-bg-option",{"data-bg":"plain"}),option("background","photo","Своё фото","appearance-bg-option",{"data-bg":"photo"})),hint,el("div",{class:"appearance-photo-actions"},replacePhoto,removePhoto),file)),
-  range("opacity","Непрозрачность панелей",85,100),range("size","Размер текста",85,125),
+  range("opacity","Непрозрачность панелей",80,100),range("size","Размер текста",85,125),
   group("Плотность",el("div",{class:"appearance-options"},option("density","normal","Обычная"),option("density","compact","Компактная"))));
  layout.append(controls,preview);
  function valid(){return layout.isConnected&&user?.actor===actor&&apKey(actor)===key&&!document.hidden&&!foregroundGate&&!foregroundCheck}
@@ -893,7 +893,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha32"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha33"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -910,9 +910,10 @@ function sideContents(drawer=false){
  ]
 }
 function showDrawer(){if(!navigationAllowed()||drawerNode?.open)return;drawerNode=modal("Меню",el("div",{class:"drawer-inner"},sideContents(true)),{drawer:true})}
-let mobilebarObserver=null,mobilebarDetachObserver=null,observedMobilebar=null;
+let mobilebarObserver=null,mobilebarDetachObserver=null,mobilebarScroll=null,observedMobilebar=null;
 function observeMobilebar(bar){
- mobilebarObserver?.disconnect();mobilebarObserver=null;mobilebarDetachObserver?.disconnect();mobilebarDetachObserver=null;observedMobilebar=bar;
+ mobilebarObserver?.disconnect();mobilebarObserver=null;mobilebarDetachObserver?.disconnect();mobilebarDetachObserver=null;
+ if(mobilebarScroll)window.removeEventListener?.("scroll",mobilebarScroll);mobilebarScroll=null;observedMobilebar=bar;
  const style=document.documentElement?.style;
  if(!style)return;
  const property="--mini-mobilebar-height";
@@ -924,6 +925,10 @@ function observeMobilebar(bar){
   if(height>0)style.setProperty(property,Math.ceil(height)+"px");
   else style.removeProperty(property);
  };
+ // Let top-of-page background show through; once rows scroll behind the
+ // sticky header, use its existing solid chrome to prevent overlapping text.
+ mobilebarScroll=()=>{if(observedMobilebar!==bar||!bar.isConnected)return;if((window.scrollY||0)<1)bar.setAttribute("data-mini-at-top","");else bar.removeAttribute("data-mini-at-top")};
+ mobilebarScroll();window.addEventListener?.("scroll",mobilebarScroll,{passive:true});
  update();
  if(typeof ResizeObserver==="function"){mobilebarObserver=new ResizeObserver(update);mobilebarObserver.observe(bar)}
  // All shell replacement paths change the app's direct children. A hidden

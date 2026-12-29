@@ -31,7 +31,7 @@ module.exports=async function headerOverlapCheck(p,nav,guard){
       // The register action now lives inside the sticky bar. It must remain
       // reachable as rows scroll behind it, including with larger text.
       assert.ok(geometry.bar.height>0&&geometry.action.top>=geometry.bar.top&&geometry.action.bottom<=geometry.bar.bottom,JSON.stringify(geometry));
-      await p.evaluate(()=>window.scrollTo(0,400));await action.focus();
+      await p.evaluate(()=>window.scrollTo(0,400));await p.waitForFunction(()=>!document.querySelector(".jr-bar")?.hasAttribute("data-mini-at-top"));await action.focus();
       const sticky=await action.evaluate(b=>{
        const bar=b.closest(".mini-mobilebar"),h=bar.getBoundingClientRect(),r=b.getBoundingClientRect();
        return {top:h.top,height:h.height,focus:document.activeElement===b,hit:b.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2)),

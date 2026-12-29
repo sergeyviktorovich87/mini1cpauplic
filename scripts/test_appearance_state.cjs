@@ -28,6 +28,9 @@ const ev=s=>vm.runInContext(s,c),get=s=>JSON.parse(JSON.stringify(ev(s)));
  assert.deepEqual(get("apRead('1')"),get("AP_DEFAULT"));
  assert.equal(ev("apKey('1')"),null);ev("user={actor:'1',appearance_scope:A,organizations:[]}");
  assert.equal(ev("apKey('2')"),null);assert.equal(ev("apKey('1')"),k(A));
+ assert.equal(ev("AP_DEFAULT.opacity"),85);
+ for(const value of [80,85,90,95,97,100]){c.value=value;ev("apSave('1',{opacity:value})");assert.equal(ev("apRead('1').opacity"),value);}
+ c.value=70;assert.equal(ev("apNormalize({opacity:value}).opacity"),85);
  ev("apSave('1',{theme:'dark',accent:'teal',background:'plain',size:125,density:'compact',opacity:85})");
  ev("user={actor:'2',appearance_scope:B,organizations:[]};apSave('2',{theme:'system',accent:'blue'})");
  assert.equal(ev("apRead('2').theme"),"system");assert.equal(ev("apRead('1').theme"),"light");
