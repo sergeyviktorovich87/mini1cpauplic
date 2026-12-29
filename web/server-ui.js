@@ -38,7 +38,7 @@ async function session(){let s;try{s=await api("session","GET",null,null,null)}c
 // Local appearance preferences. No organization, document or photo ever leaves this browser.
 // The authenticated actor is the existing server account id. Never infer it from local storage.
 const AP_DEFAULT=Object.freeze({theme:"light",accent:"violet",background:"mountains",opacity:85,size:100,density:"normal",photo:""});
-const AP_OPTIONS=Object.freeze({theme:["light","dark","system"],accent:["violet","blue","teal","ochre","slate"],background:["mountains","plain","photo"],opacity:[80,85,90,95,97,100],size:[85,90,95,100,105,110,115,120,125],density:["normal","compact"]});
+const AP_OPTIONS=Object.freeze({theme:["light","dark","system"],accent:["violet","blue","teal","ochre","slate"],background:["mountains","plain","photo"],opacity:[55,60,65,70,75,80,85,90,95,97,100],size:[85,90,95,100,105,110,115,120,125],density:["normal","compact"]});
 const AP_MAX_PHOTO=700000; // encoded ASCII characters, <=525 kB decoded JPEG
 let appearanceActor=null,appearanceKey=null,appearanceApplied=null,appearanceCanvas=null,appearanceVersion=0,appearancePreviewRefresh=null;
 const appearanceMedia=window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -245,7 +245,7 @@ function apOpenVerified(){
   group("Тема",el("div",{class:"appearance-options"},option("theme","light","Светлая"),option("theme","dark","Тёмная"),option("theme","system","Системная"))),
   group("Цвет акцента",el("div",{class:"appearance-swatches"},Object.entries(colorNames).map(([v,l])=>option("accent",v,l,"appearance-swatch",{"data-swatch":v,title:l})))),
   group("Фон",el("div",{},el("div",{class:"appearance-backgrounds"},option("background","mountains","Набережная","appearance-bg-option",{"data-bg":"mountains"}),option("background","plain","Без фона","appearance-bg-option",{"data-bg":"plain"}),option("background","photo","Своё фото","appearance-bg-option",{"data-bg":"photo"})),hint,el("div",{class:"appearance-photo-actions"},replacePhoto,removePhoto),file)),
-  range("opacity","Непрозрачность панелей",80,100),range("size","Размер текста",85,125),
+  range("opacity","Непрозрачность панелей",55,100),range("size","Размер текста",85,125),
   group("Плотность",el("div",{class:"appearance-options"},option("density","normal","Обычная"),option("density","compact","Компактная"))));
  layout.append(controls,preview);
  function valid(){return layout.isConnected&&user?.actor===actor&&apKey(actor)===key&&!document.hidden&&!foregroundGate&&!foregroundCheck}
@@ -613,7 +613,7 @@ async function signout(actor=user?.actor){
  }
 }
 function disable(v){app.querySelectorAll("button,input,select,textarea").forEach(n=>{if(v){if(!n.disabled){n.dataset.busy="1";n.disabled=true}}else if(n.dataset.busy){n.disabled=false;delete n.dataset.busy}})}
-async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_due:"Срок оплаты не может быть раньше даты счёта.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
+async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({invalid_realization_defaults:"Укажите ФИО и должность подписанта или оставьте все поля пустыми.",revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",catalog_classification_conflict:"Позиция номенклатуры изменилась. Выберите её заново.",invoice_line_kind_mismatch:"Вид позиции отличается от исходного счёта. Используйте вид из счёта; для товаров оформите УПД.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_due:"Срок оплаты не может быть раньше даты счёта.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
 async function load(){
  snapshot=null;closeDialogs();resetEditor();if(tab==="profile")settingsMode="child";else settingsMode=null;
  const requested={actor:user?.actor,id:org?.id,role:org?.role,tab,month,query,status:statusFilter,page};
@@ -893,7 +893,7 @@ function settingsHomeVerified(){
   settingsRow("Безопасность","Биометрия и ключи доступа","shield",settingsChild(()=>workspaceNavigation(securityScreen)))];
  const platform=platformAdmin()?settingsGroup("Администратор платформы",[settingsRow("Управление платформой","Аккаунты, пользователи, состояние","platform",settingsWorkspaceAction(platformScreen))]):null;
  const updateSettings=user?.update_admin===true?settingsGroup("Приложение",[settingsRow("Обновления","Версии и ночная автоустановка","refresh",settingsChild(()=>run(updatesScreen)))]):null;
- const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha34"));
+ const content=el("div",{class:"settings-layout"},settingsGroup("Рабочий аккаунт",own),settingsGroup("Личное",personal),updateSettings,platform,el("div",{class:"settings-rows settings-exit"},settingsRow("Выйти из аккаунта",null,"logout",accountSignout,true)),el("p",{class:"settings-version"},"Версия 0.1.1-alpha35"));
  const access=el("section",{class:"panel settings-access"},el("h2",{},"Доступ"),el("b",{},ROLE[org.role]||"Пользователь"),text(org.name),platformAdmin()?el("div",{class:"settings-access-role"},el("b",{},"Администратор платформы"),text("Только техническое управление. Чужие финансовые данные недоступны.")):null);
  open("Настройки",el("div",{class:"settings-grid"},content,access),"Управление приложением и доступом",null,false)
 }
@@ -1039,12 +1039,18 @@ function invoiceToolbar(){
 const documentCount=n=>String(n)+" "+(n%100>=11&&n%100<=14?"документов":n%10===1?"документ":n%10>=2&&n%10<=4?"документа":"документов");
 function readinessWarning(){return orgProfileReady===false?el("p",{class:"setup-warning"},org.role==="owner"?"Заполните реквизиты организации, чтобы выставлять документы.":"Реквизиты не настроены. Обратитесь к владельцу организации."):null}
 function newInvoiceAction(){if(orgProfileReady!==true)return org.role==="owner"?pageAction("Настроить реквизиты",()=>goto("profile"),"bank"):null;return canWrite()?pageAction("Новый счёт",()=>run(()=>invoiceForm())):null}
+function newStatementAction(){
+ if(!canWrite())return null;
+ const scope=realScope();
+ const current=()=>navigationAllowed()&&tab==="statement-documents"&&canWrite()&&currentDocumentScope(scope);
+ return pageAction("Создать акт сверки",()=>{if(current())journalBuyer(buyer=>{if(current()&&buyer?.id)statementForm(buyer)},"",{includeArchived:true})},"plus");
+}
 function render(){
  if(pending){renderPending();return}
  resetEditor();const content=ensureShell(),data=snapshot;syncShell();
  if(tab==="realizations"){renderRealizations(content,data);return}
  if(tab==="home"){renderJournal(content,data);return}
- const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():canWrite()&&tab!=="profile"&&tab!=="statement-documents"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
+ const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():tab==="statement-documents"?newStatementAction():canWrite()&&tab!=="profile"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
  content.replaceChildren(header(head,["invoices","drafts"].includes(tab)?documentCount(data.count)+" · "+monthLabel(month):"",action));
  if(tab==="profile"){settingsMode="child";subView=true;syncShell();const pp=profilePanel(data);content.replaceChildren(header(head,"",linkButton("К настройкам",backToList,"back")),pp);let changed=false;for(const f of pp.querySelectorAll("form,.print-images-panel")){f.addEventListener("input",()=>{changed=true});f.addEventListener("change",()=>{changed=true})}activeDirty=()=>changed;return}
  if(["invoices","drafts"].includes(tab)){content.append(...[readinessWarning(),invoiceToolbar(),invoiceRows(data),renderPager(data)].filter(Boolean));return}
@@ -1062,7 +1068,8 @@ function render(){
 function profilePanel(d){
  const p=d.profile||{name:org.name,vat:"none",days:7};const labels={name:"Наименование",inn:"ИНН",kpp:"КПП",address:"Адрес",bank:"Банк",bic:"БИК",acc:"Расчётный счёт",corr:"Корр. счёт",sign:"Подписант"};
  if(org.role!=="owner")return panel(text(p.name),text("Редактировать реквизиты может владелец."));
- let profileDirty=false;const details=panel(text(d.demo===true?"Демонстрационная организация. Реальные реквизиты запрещены.":"Проверка контрольных цифр не подтверждает принадлежность счёта."),form([Object.entries(labels).map(([k,v])=>fieldText(v,k,p[k]||"",k==="name")),field("НДС",choice("vat",["none","0","5","7","10","22"].map(v=>[v,v==="none"?"Без НДС":v+"%"]),p.vat)),field("Дней на оплату",input("days",p.days,"number")),field("Режим",choice("demo",[["true","Демо"],["false","Рабочий"]],String(d.demo??!workspacesEnabled())))],f=>write("profile",{profile:{...Object.fromEntries(Object.keys(labels).map(k=>[k,f.get(k)])),vat:f.get("vat"),days:Number(f.get("days"))},demo:f.get("demo")==="true"})));
+ const signerLabels={seller_position:["Должность подписанта актов / УПД",90],seller_name:["ФИО подписанта актов / УПД",90],seller_authority:["Основание полномочий подписанта",190]},signers=d.realization_defaults||{};
+ let profileDirty=false;const details=panel(text(d.demo===true?"Демонстрационная организация. Реальные реквизиты запрещены.":"Проверка контрольных цифр не подтверждает принадлежность счёта."),form([Object.entries(labels).map(([k,v])=>fieldText(v,k,p[k]||"",k==="name")),field("НДС",choice("vat",["none","0","5","7","10","22"].map(v=>[v,v==="none"?"Без НДС":v+"%"]),p.vat)),field("Дней на оплату",input("days",p.days,"number")),field("Режим",choice("demo",[["true","Демо"],["false","Рабочий"]],String(d.demo??!workspacesEnabled()))),el("h2",{},"Подписант актов и УПД по умолчанию"),text("Укажите фактические данные представителя своей организации. Будут предложены только в новых черновиках актов и УПД; можно изменить или очистить перед сохранением. Оставьте все поля пустыми, если хотите отказаться от автозаполнения."),Object.entries(signerLabels).map(([k,[label,maxlength]])=>field(label,el("input",{type:"text",name:"realization_"+k,value:signers[k]||"",maxlength})))],f=>write("profile",{profile:{...Object.fromEntries(Object.keys(labels).map(k=>[k,f.get(k)])),vat:f.get("vat"),days:Number(f.get("days"))},demo:f.get("demo")==="true",realization_defaults:Object.fromEntries(Object.keys(signerLabels).map(k=>[k,f.get("realization_"+k)]))})));
  const original=details.querySelector("form");original.addEventListener("input",()=>profileDirty=true);original.addEventListener("change",()=>profileDirty=true);
  if(d.demo!==true)installOwnProfileLookup(original,p.inn||'');
  if(d.demo===false)details.append(printImagesPanel(d,()=>profileDirty));return details;
@@ -1317,14 +1324,14 @@ const invoiceCatalogText=(value,max,empty=false)=>lookupText(value,max*2,empty)&
 function invoiceCatalogRows(data,page,revision){
  if(!data||data.revision!==revision)throw new ApiError(409,"revision_conflict");
  if(data.page!==page||!Number.isSafeInteger(data.count)||data.count<0||!Array.isArray(data.rows)||data.rows.length>100)throw Error("Некорректный ответ номенклатуры");
- return data.rows.filter(r=>r?.archived===false&&typeof r.id==="string"&&invoiceCatalogText(r.name,190)&&invoiceCatalogText(r.unit,12)&&Number.isSafeInteger(r.price)&&r.price>=0&&r.price<=999999999999&&invoiceCatalogText(r.code,30,true)).map(r=>({id:r.id,name:r.name,unit:r.unit,price:r.price,code:r.code,kind:r.kind}))
+ return data.rows.filter(r=>r?.archived===false&&typeof r.id==="string"&&invoiceCatalogText(r.name,190)&&invoiceCatalogText(r.unit,12)&&Number.isSafeInteger(r.price)&&r.price>=0&&r.price<=999999999999&&invoiceCatalogText(r.code,30,true)&&["goods","service"].includes(r.kind)).map(r=>({id:r.id,name:r.name,unit:r.unit,price:r.price,code:r.code,kind:r.kind}))
 }
 function applyInvoiceCatalog(scope,item,dirty,recalculate){
  if(!invoiceCatalogCurrent(scope)||(!scope.target&&!scope.block))return false;
  const target=scope.target||scope.block,n=target.dataset.line;
- const fields=["name","unit","price"].map(k=>target.querySelector("[name='"+k+n+"']"));
+ const fields=["name","unit","price","kind","catalog_id","code"].map(k=>target.querySelector("[name='"+k+n+"']"));
  if(fields.some(x=>!x))return false;
- [fields[0].value,fields[1].value,fields[2].value]=[item.name,item.unit,decimal(item.price,2)];
+ [fields[0].value,fields[1].value,fields[2].value,fields[3].value,fields[4].value,fields[5].value]=[item.name,item.unit,decimal(item.price,2),item.kind,item.id,item.code];
  dirty();recalculate();return true
 }
 function showInvoiceCatalog(scope,dirty,recalculate){
@@ -1633,13 +1640,13 @@ async function invoiceForm(draft,copy=null){
   const n=index++,title=el("b",{class:"line-title"},l.name),subtitle=el("span",{class:"line-subtitle"}),amount=el("b",{class:"line-amount"});
   const block=el("div",{class:"invoice-line","data-line":String(n)},
    el("button",{type:"button",class:"line-table-row",click:()=>editLine(block)},el("span",{class:"line-no"}),el("span",{class:"line-copy"},title,subtitle),el("span",{class:"line-qty"}),el("span",{class:"line-unit"}),el("span",{class:"line-price"}),amount),
-   ["name","unit","qty","price"].map(k=>el("input",{type:"hidden",name:k+n,value:k==="qty"?decimal(l.qty,3):k==="price"?decimal(l.price,2):l[k]})));
+   ["name","unit","qty","price","kind","catalog_id","code"].map(k=>el("input",{type:"hidden",name:k+n,value:k==="qty"?decimal(l.qty,3):k==="price"?decimal(l.price,2):(l[k]||"")})));
   lines.append(block);return block
  }
  function editLine(block=null,restored=null){
   if(!navigationAllowed()||!validScope()||!editor?.isConnected)return;
   if(!block&&lines.children.length>=100){alert("Не более 100 позиций");return}
-  const n=block?block.dataset.line:"new",original=restored||(block?Object.fromEntries(["name","unit","qty","price"].map(k=>[k,getField(block,k).value])):{name:"",unit:"шт",qty:"1",price:"0"});
+  const n=block?block.dataset.line:"new",original=restored||(block?Object.fromEntries(["name","unit","qty","price","kind","catalog_id","code"].map(k=>[k,getField(block,k).value])):{name:"",unit:"шт",qty:"1",price:"0",kind:"",catalog_id:"",code:""});
   let dialog;
   const value=k=>getField(temp,k).value,amount=el("b",{class:"mini-amount"}),message=el("p",{class:"line-edit-status",role:"status"});
   const picker=el("button",{type:"button",class:"btn soft catalog-pick-button",click:()=>{
@@ -1648,8 +1655,8 @@ async function invoiceForm(draft,copy=null){
   function recalc(){try{amount.textContent=displayMoney(lineTotal(value("qty"),value("price")))}catch{amount.textContent="—"}}
   const editFields=el("div",{class:"line-edit-fields","data-line":n},fieldText("Позиция","name"+n,original.name),picker,
    el("div",{class:"line-edit-pair"},fieldText("Количество","qty"+n,original.qty),fieldText("Ед. изм.","unit"+n,original.unit)),
-   fieldText("Цена, ₽","price"+n,original.price));
-  const temp=editFields;temp.addEventListener("input",recalc);
+   fieldText("Цена, ₽","price"+n,original.price),...["kind","catalog_id","code"].map(k=>el("input",{type:"hidden",name:k+n,value:original[k]||""})));
+  const temp=editFields;temp.addEventListener("input",e=>{if([getField(temp,"name"),getField(temp,"unit")].includes(e.target)){getField(temp,"kind").value="";getField(temp,"catalog_id").value="";getField(temp,"code").value=""}recalc()});
   const restoreScope=invoiceCatalogScope(editor,block),scope={...restoreScope,target:temp};
   const drop=block?linkButton("Удалить строку",()=>run(async()=>{
    if(!dialog.open||!await revalidateInvoiceCatalog(scope)||!dialog.open)return;dialog.close();block.remove();markDirty();calcPreview()
@@ -1660,14 +1667,15 @@ async function invoiceForm(draft,copy=null){
     const name=value("name").trim(),unit=value("unit").trim(),qty=minor(value("qty"),3),price=minor(value("price"),2);
     if(!invoiceCatalogText(name,240)||!invoiceCatalogText(unit,40))throw Error("Заполните название и единицу измерения");
     lineTotal(value("qty"),value("price"));
-    if(block){for(const [k,v] of Object.entries({name,unit,qty:decimal(qty,3),price:decimal(price,2)}))getField(block,k).value=v}
-    else if(!add({name,unit,qty,price}))return;
+    const kind=value("kind"),catalog_id=value("catalog_id"),code=value("code");
+    if(block){for(const [k,v] of Object.entries({name,unit,qty:decimal(qty,3),price:decimal(price,2),kind,catalog_id,code}))getField(block,k).value=v}
+    else if(!add({name,unit,qty,price,kind,catalog_id,code}))return;
     dialog.close();markDirty();calcPreview()
    }catch(e){message.textContent=e.message}
   }),true);
   dialog=modal(block?"Строка "+([...lines.children].indexOf(block)+1):"Новая позиция",el("div",{class:"line-editor-dialog-body"},temp,el("div",{class:"line-edit-total"},el("span",{},"Сумма"),amount),message,drop,el("div",{class:"line-edit-actions"},button("Отмена",()=>dialog.close()),done)));
   dialog.classList.add("line-editor-dialog");
-  trackInvoiceModal(dialog,()=>{if(!dialog.open)return null;const saved=Object.fromEntries(["name","unit","qty","price"].map(k=>[k,value(k)]));return ()=>{if(!invoiceCatalogCurrent(restoreScope))return false;editLine(block,saved);return true}});recalc()
+  trackInvoiceModal(dialog,()=>{if(!dialog.open)return null;const saved=Object.fromEntries(["name","unit","qty","price","kind","catalog_id","code"].map(k=>[k,value(k)]));return ()=>{if(!invoiceCatalogCurrent(restoreScope))return false;editLine(block,saved);return true}});recalc()
  }
  d.lines.forEach(add);
  const date=field("Дата",input("date",d.date,"date"));
@@ -1686,7 +1694,7 @@ async function invoiceForm(draft,copy=null){
  pickButton=el("button",{type:"button",class:"mini-link jr-pick",click:()=>{if(lines.children.length>=100){alert("Не более 100 позиций");return}showInvoiceBulkCatalog(invoiceCatalogScope(editor,null),100-lines.children.length,items=>{
   if(!validScope()||items.length+lines.children.length>100)return false;
   if(!items.every(i=>Number.isSafeInteger(i.qty)&&i.qty>0&&i.qty<=BULK_MAX_QTY&&Number.isSafeInteger(i.price)&&i.price>=0))return false;
-  for(const item of items)add({name:item.name,unit:item.unit,qty:item.qty,price:item.price});
+  for(const item of items)add({name:item.name,unit:item.unit,qty:item.qty,price:item.price,kind:item.kind,catalog_id:item.id,code:item.code});
   markDirty();calcPreview();return true
  })}},icon("box"),"Из номенклатуры");
  empty=el("p",{class:"invoice-empty"},"Добавьте позицию вручную или подберите из номенклатуры.");
@@ -1712,7 +1720,7 @@ async function invoiceForm(draft,copy=null){
    return write("drafts/issue",{draft:draft.id})
   }
   if(!lines.children.length)throw Error("Добавьте хотя бы одну позицию");
-  const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2)}})};
+  const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2),...(f.get("kind"+n)?{kind:f.get("kind"+n),code:f.get("code"+n)||""}:{}),...(f.get("catalog_id"+n)?{catalog_id:f.get("catalog_id"+n)}:{})}})};
   if(printChoice)inv.print_assets=printChoice.selection.snapshot();
   if(!inv.party)throw Error("Выберите контрагента");
   const payload={draft:draft?.id||null,invoice:inv};
@@ -1817,17 +1825,19 @@ function showInvoiceMasterDetail(d,actions,payable,pdf){
 }
 
 function movementForm(d,kind){open(kind==="pay"?"Оплата":"Реализация",panel(text("Счёт № "+d.number),form([field("Дата",input("date",dateNow(),"date")),fieldText("Сумма, ₽","value",((kind==="pay"?d.due:d.total-d.sold)/100).toFixed(2)),fieldText("Номер документа / назначение","reference")],f=>write("movements",{party:d.party,invoice:d.id,kind,date:f.get("date"),value:minor(f.get("value"),2),contract:d.contract,reference:f.get("reference")}))))}
-function statementForm(r){open("Сверка · "+r.name,panel(form([field("Начало",input("from",dateNow().slice(0,4)+"-01-01","date")),field("Конец",input("to",dateNow(),"date")),fieldText("Договор (необязательно)","contract","",false)],f=>statement(r,new URLSearchParams(Object.fromEntries(f)),1),"Показать")))}
-async function statement(r,q,p){q.set("page",p);const d=await api(base()+"parties/"+r.id+"/statement?"+q);if(d.revision!==snapshot.revision)throw new ApiError(409,"revision_conflict");open("Сверка · "+r.name,panel(row("Начальный остаток",currency(d.start)),row("Дебет",currency(d.debit)),row("Кредит",currency(d.credit)),row("Конечный остаток",currency(d.end)),canWrite()?button("Сохранить акт",()=>run(async()=>statementSaveForm(r,q)) ,true):null,button("Скачать акт PDF",()=>run(()=>downloadPDF("parties/"+r.id+"/statement/pdf?"+q,d.revision,"statement.pdf")),true),d.rows.map(m=>row(m.date+" · "+m.reference,currency(m.value))),row(button("Назад",()=>run(()=>statement(r,q,Math.max(1,p-1)))),p,button("Далее",()=>run(()=>statement(r,q,Math.min(Math.max(1,Math.ceil(d.count/100)),p+1)))))))}
-function statementSaveForm(r,q,doc=null){
+function statementForm(r){const scope=realScope();open("Сверка · "+r.name,panel(form([field("Начало",input("from",dateNow().slice(0,4)+"-01-01","date")),field("Конец",input("to",dateNow(),"date")),fieldText("Договор (необязательно)","contract","",false)],f=>statement(r,new URLSearchParams(Object.fromEntries(f)),1,scope),"Показать")))}
+async function statement(r,q,p,scope=realScope()){if(!currentDocumentScope(scope))return;q.set("page",p);const d=await readDocumentData(scope,"parties/"+r.id+"/statement?"+q,currentDocumentScope);if(!d)return;open("Сверка · "+r.name,panel(row("Начальный остаток",currency(d.start)),row("Дебет",currency(d.debit)),row("Кредит",currency(d.credit)),row("Конечный остаток",currency(d.end)),canWrite()?button("Сохранить акт",()=>run(async()=>statementSaveForm(r,q,null,scope)),true):null,button("Скачать акт PDF",()=>run(()=>currentDocumentScope(scope)?downloadPDF("parties/"+r.id+"/statement/pdf?"+q,d.revision,"statement.pdf"):null),true),d.rows.map(m=>row(m.date+" · "+m.reference,currency(m.value))),row(button("Назад",()=>run(()=>statement(r,q,Math.max(1,p-1),scope))),p,button("Далее",()=>run(()=>statement(r,q,Math.min(Math.max(1,Math.ceil(d.count/100)),p+1),scope))))))}
+function statementSaveForm(r,q,doc=null,scope=realScope()){
+ if(!currentDocumentScope(scope)||!canWrite())return;
  const fields=[fieldText("Номер (пусто — автоматически)","number",doc?.number||"",false),field("Дата акта",input("date",doc?.date||dateNow(),"date")),field("Начало",input("from",q.get("from"),"date")),field("Конец",input("to",q.get("to"),"date")),fieldText("Договор (необязательно)","contract",q.get("contract")||"",false)];
- open(doc?"Исправить сохранённый акт":"Сохранить акт сверки",panel(text(doc?"Сохранение заменит прежнее содержимое акта данными текущей сверки. Движения не изменятся.":"Сохраняются данные документа, а не файл PDF. Новые движения не изменят сохранённый акт."),form(fields,f=>{
- const payload={document:doc?.id||null,party:r.id,number:documentNumber(f.get("number")),date:f.get("date"),from:f.get("from"),to:f.get("to"),contract:f.get("contract")};tab="statement-documents";page=1;return write("statement-documents",payload);
+ open(doc?"Исправить сохранённый акт":"Сохранить акт сверки",panel(text(doc?"Сохранение заменит прежнее содержимое акта данными текущей сверки. Движения не изменятся.":"Сохраняются данные документа, а не файл PDF. Новые движения не изменят сохранённый акт."),form(fields,async f=>{
+ if(!currentDocumentScope(scope)||!canWrite()||!await session()||!currentDocumentScope(scope)||!canWrite())return;
+ const payload={document:doc?.id||null,party:r.id,number:documentNumber(f.get("number")),date:f.get("date"),from:f.get("from"),to:f.get("to"),contract:f.get("contract")};tab="statement-documents";page=1;return write("statement-documents",payload,scope.revision);
  },doc?"Заменить данные":"Сохранить")));
 }
 async function savedStatement(id){
- const doc=await api(base()+"statement-documents/"+id);if(doc.revision!==snapshot.revision)throw new ApiError(409,"revision_conflict");const d=doc.data;
- open("Акт № "+doc.number,panel(text(d.buyer+" · "+d.from+" — "+d.to),row("Начальный остаток",currency(d.start)),row("Дебет",currency(d.debit)),row("Кредит",currency(d.credit)),row("Конечный остаток",currency(d.end)),button("Скачать PDF акта",()=>run(()=>downloadPDF("statement-documents/"+id+"/pdf",doc.revision,"statement-"+doc.number+".pdf")),true),canWrite()?button("Исправить акт",()=>run(async()=>statementSaveForm({id:doc.party},new URLSearchParams({from:d.from,to:d.to,contract:d.contract}),doc))):null,text("Сохранённый документ. Новые движения не пересчитывают его автоматически.")));
+ const scope=realScope(),doc=await readDocumentData(scope,"statement-documents/"+id,currentDocumentScope);if(!doc)return;const d=doc.data;
+ open("Акт № "+doc.number,panel(text(d.buyer+" · "+d.from+" — "+d.to),row("Начальный остаток",currency(d.start)),row("Дебет",currency(d.debit)),row("Кредит",currency(d.credit)),row("Конечный остаток",currency(d.end)),button("Скачать PDF акта",()=>run(()=>currentDocumentScope(scope)?downloadPDF("statement-documents/"+id+"/pdf",doc.revision,"statement-"+doc.number+".pdf"):null),true),canWrite()?button("Исправить акт",()=>run(async()=>statementSaveForm({id:doc.party},new URLSearchParams({from:d.from,to:d.to,contract:d.contract}),doc,scope))):null,text("Сохранённый документ. Новые движения не пересчитывают его автоматически.")));
 }
 window.addEventListener("beforeunload",e=>{if(pending||isDirty()){e.preventDefault();e.returnValue=""}});
 window.addEventListener("pagehide",()=>{apHide();observeMobilebar(null);app.replaceChildren();snapshot=null;resetEditor();removeGate()});

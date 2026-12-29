@@ -14,15 +14,15 @@ print('INSTALLER_SYNTAX_OK')
 cleanup=fn('cleanup() {','trap cleanup EXIT')
 with tempfile.TemporaryDirectory() as d:
  d=Path(d)
- for case,flag,forbid in [('safe','MINI_ROLLBACK_0.1.1-alpha33_OK',False),('unknown_graph','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('v2_paper_without_copy','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('v2_copy','MINI_ROLLBACK_DENIED_PAPER_STATE',True),('row_drift','MINI_ROLLBACK_DENIED_ROW_DRIFT',True),('writer','MINI_MAINTENANCE_STOP_UNCONFIRMED',True),('workspace_drift','MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED',True),('backup_unverified','MINI_ROLLBACK_DENIED_BACKUP',True),('no_trial','MINI_ROLLBACK_DENIED_ROW_DRIFT',True)]:
+ for case,flag,forbid in [('safe','MINI_ROLLBACK_0.1.1-alpha34_OK',False),('unknown_graph','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('typed_draft','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('typed_issued','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('seller_defaults','MINI_ROLLBACK_DENIED_COMBINED_STATE',True),('row_drift','MINI_ROLLBACK_DENIED_ROW_DRIFT',True),('writer','MINI_MAINTENANCE_STOP_UNCONFIRMED',True),('workspace_drift','MINI_ROLLBACK_DENIED_WORKSPACE_GRAPH_CHANGED',True),('backup_unverified','MINI_ROLLBACK_DENIED_BACKUP',True),('no_trial','MINI_ROLLBACK_DENIED_ROW_DRIFT',True)]:
   r=run('''
 cd "$TEMP_TEST"
 stopped=1
 stopped_workspace=scope
 stopped_fingerprint=fp
 trial_old_verified=1
-old=mini1c:0.1.1-alpha33
-old_version=0.1.1-alpha33
+old=mini1c:0.1.1-alpha34
+old_version=0.1.1-alpha34
 old_id=verified
 env_backup=env-backup
 trial=/path/not/our/trial
@@ -30,8 +30,8 @@ trial=/path/not/our/trial
 stop_for_guard(){ [[ "$SCENARIO" != writer ]]; }
 workspace_guard(){ true; }
 workspace_snapshot(){ if [[ "$SCENARIO" == workspace_drift ]];then echo drift;else echo scope;fi; }
-footer_guard(){
- if [[ "$3" == old-compatible ]];then [[ "$SCENARIO" != unknown_graph && "$SCENARIO" != v2_paper_without_copy && "$SCENARIO" != v2_copy ]]
+combined_guard(){
+ if [[ "$3" == old-compatible ]];then [[ "$SCENARIO" != unknown_graph && "$SCENARIO" != typed_draft && "$SCENARIO" != typed_issued && "$SCENARIO" != seller_defaults ]]
  elif [[ "$3" == fingerprint ]];then if [[ "$SCENARIO" == row_drift ]];then echo drift;else echo fp;fi
  else return 1;fi
 }

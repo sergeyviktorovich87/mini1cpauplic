@@ -43,14 +43,23 @@ def buyer(data,demo):
     if r["inn"] and (not re.fullmatch(r"[0-9]{10}|[0-9]{12}",r["inn"]) or (not demo and not valid_inn(r["inn"]))):raise Reject("invalid_inn")
     if r["kpp"] and not re.fullmatch(r"[0-9]{9}",r["kpp"]):raise Reject("invalid_kpp")
     return r
+REALIZATION_DEFAULT_KEYS={"seller_position":90,"seller_name":90,"seller_authority":190}
+def realization_defaults(profile):
+    return {k:getattr(profile,"realization_"+k,"") if profile else "" for k in REALIZATION_DEFAULT_KEYS}
+def validate_realization_defaults(data):
+    if type(data)!=dict or set(data)!=set(REALIZATION_DEFAULT_KEYS):raise Reject("invalid_realization_defaults")
+    clean={k:string(data[k],limit,True) for k,limit in REALIZATION_DEFAULT_KEYS.items()}
+    if any(clean.values()) and not (clean["seller_position"] and clean["seller_name"]):raise Reject("invalid_realization_defaults")
+    return {"realization_"+k:v for k,v in clean.items()}
 def profile_action(org,data):
     r=seller(data["profile"],data["demo"])
+    defaults=validate_realization_defaults(data["realization_defaults"]) if "realization_defaults" in data else {}
     existing=OrganizationProfile.objects.filter(organization=org).first()
     if existing and existing.demo!=data["demo"]:raise Reject("separate_demo_organization_required",409)
     if not existing and not data["demo"] and (Invoice.objects.filter(organization=org).exists() or InvoiceDraft.objects.filter(organization=org).exists() or Movement.objects.filter(party__organization=org).exists()):raise Reject("legacy_financial_data_requires_review",409)
-    profile,_=OrganizationProfile.objects.update_or_create(organization=org,defaults={"data":r,"demo":data["demo"]})
+    profile,_=OrganizationProfile.objects.update_or_create(organization=org,defaults={"data":r,"demo":data["demo"],**defaults})
     org.name=r["name"];org.save(update_fields=["name"])
-    return {"profile":profile.data,"demo":profile.demo}
+    return {"profile":profile.data,"demo":profile.demo,"realization_defaults":realization_defaults(profile)}
 def save_buyer(org,data):
     existing_profile=OrganizationProfile.objects.filter(organization=org).first()
     r=buyer(data["details"],bool(existing_profile and existing_profile.demo))
@@ -116,10 +125,10 @@ def active_print_assets(org):
 
 @require_http_methods(["GET","POST"])
 def profile(request,org_id):
-    if request.method=="POST":return mutation(request,org_id,"profile",["profile","demo"],profile_action,roles=("owner",))
+    if request.method=="POST":return mutation(request,org_id,"profile",["profile","demo"],profile_action,roles=("owner",),optional=("realization_defaults",))
     def read(org):
         p=OrganizationProfile.objects.filter(organization=org).first()
-        return {"profile":p.data if p else None,"demo":p.demo if p else None,"print_assets":active_print_assets(org)}
+        return {"profile":p.data if p else None,"demo":p.demo if p else None,"print_assets":active_print_assets(org),"realization_defaults":realization_defaults(p)}
     return snapshot_response(request,org_id,read)
 @require_http_methods(["GET","POST"])
 def buyers(request,org_id):

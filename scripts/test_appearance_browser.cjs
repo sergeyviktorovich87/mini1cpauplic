@@ -41,7 +41,7 @@ if(engine===chromium)options.args=['--no-sandbox'];
     // Test the whole allowed opacity range at its lowest endpoint, including
     // header tint (5%) and hovered/focused rows (8%) against the same worst-case
     // backdrop. Normal-size secondary text must remain readable there too.
-    const worst=rgb.map((v,i)=>v*.8+back[i]*.2),accent=channels(list.getPropertyValue('--accent').trim());
+    const endpoint=a<.8?.55:.8;const worst=rgb.map((v,i)=>v*endpoint+back[i]*(1-endpoint)),accent=channels(list.getPropertyValue('--accent').trim());
     const tint=weight=>worst.map((v,i)=>v*(1-weight)+accent[i]*weight);
     const contrast=['--ink','--muted','--sub','--accent-dark'].flatMap(k=>[blended,worst,tint(.05),tint(.08)].map(background=>contrastOf(channels(list.getPropertyValue(k).trim()),background)));
     return {expected:Number(root.getPropertyValue('--panel-opacity')),targets:targets.map(n=>[n.className,alpha(getComputedStyle(n).backgroundColor),Number(getComputedStyle(n).opacity)]),primary:alpha(getComputedStyle(document.querySelector('.jr-chips button[aria-pressed=true]')).backgroundColor),input:Number(getComputedStyle(document.querySelector('.jr-find input')).opacity),contrast};
@@ -64,14 +64,14 @@ if(engine===chromium)options.args=['--no-sandbox'];
  };
  await p.goto('https://localhost:18443/');await signIn('a','test-demo-password-A1','A');assert.equal((await state()).theme,null);await dashboardLayout(true,'default');
  await menu('Оформление');await heading('Оформление');await button('Тёмная').click();await button('Синий').click();await button('Компактная').click();await p.getByRole('slider',{name:'Размер текста'}).press('End');await p.getByRole('slider',{name:'Непрозрачность панелей'}).press('Home');
- assert.equal((await state()).theme,null);assert.equal(await p.locator('.appearance-preview').getAttribute('data-mini-theme'),'dark');
- await save();assert.deepEqual(await state(),{theme:'dark',accent:'blue',size:'125',density:'compact',photo:false});
+ assert.equal((await state()).theme,null);assert.equal(await p.locator('.appearance-preview').getAttribute('data-mini-theme'),'dark');assert.equal(await p.locator('.appearance-preview').getAttribute('data-mini-opacity'),'55');assert.equal(await p.getByRole('slider',{name:'Непрозрачность панелей'}).getAttribute('aria-valuetext'),'55%');
+ await save();assert.deepEqual(await state(),{theme:'dark',accent:'blue',size:'125',density:'compact',photo:false});assert.equal(await p.locator('html').getAttribute('data-mini-opacity'),'55');
  for(const width of [320,390,1440]){await p.setViewportSize({width,height:844});await noOverflow()}
  await back('К настройкам');await heading('Настройки');await back('К работе');await heading('Главная');await dashboardLayout(true,'dark-builtin');await menu('Оформление');await heading('Оформление');
  await p.setViewportSize({width:390,height:844});await p.locator('input[type="file"]').setInputFiles('web/icon-512.png');await button('Удалить фото').waitFor();await p.locator('.appearance-preview-photo:not([hidden])').waitFor();await save();await p.locator('.appearance-global-photo:not([hidden])').waitFor();assert.equal((await state()).photo,true);
  assert.deepEqual(writes.map(x=>new URL(x).pathname),['/api/v1/login']);assert.deepEqual(external,[]);
  // Retain same owner's preferences across reload; never paint on a different user's login/organization.
- await p.reload();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'A'});await heading('Главная');await p.locator('.appearance-global-photo:not([hidden])').waitFor();assert.equal((await state()).theme,'dark');await noOverflow();await dashboardLayout(false,'dark-custom');
+ await p.reload();await p.getByRole('combobox',{name:'Организация'}).selectOption({label:'A'});await heading('Главная');await p.locator('.appearance-global-photo:not([hidden])').waitFor();assert.equal((await state()).theme,'dark');await noOverflow();await dashboardLayout(false,'dark-custom');assert.equal(await p.locator('html').getAttribute('data-mini-opacity'),'55');await p.evaluate(()=>document.documentElement.dataset.miniTheme='light');await dashboardLayout(false,'light-custom-low-opacity');await p.evaluate(()=>document.documentElement.dataset.miniTheme='dark');
  await menu('Выйти');await button('Войти').waitFor();assert.equal((await state()).theme,null);assert.equal((await state()).photo,false);
  await signIn('b','test-demo-password-B2','B');assert.equal((await state()).theme,null);assert.equal((await state()).photo,false);await menu('Выйти');await button('Войти').waitFor();
  await signIn('a','test-demo-password-A1','A');await p.locator('.appearance-global-photo:not([hidden])').waitFor();await menu('Оформление');await heading('Оформление');

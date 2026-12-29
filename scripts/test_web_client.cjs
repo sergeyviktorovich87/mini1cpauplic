@@ -129,6 +129,9 @@ ev("var published=[];ensureShell=()=>new Node();syncShell=()=>{};render=()=>publ
  assert.equal(prefill.data.invoice,"I");assert.equal(prefill.data.contract,"Договор");assert.equal(prefill.data.number,null);assert.equal(prefill.data.event_date,"2026-12-29");
  assert.equal(directEv("realInvoicePrefill('act',invoice).data.lines[0].kind"),"service");
  assert.equal(directEv("invoice.lines[0].kind"),undefined);
+ const typedPrefill=JSON.parse(directEv("JSON.stringify(realInvoicePrefill('upd2',{...invoice,lines:[{...invoice.lines[0],kind:'goods',code:'0007'}]}))"));
+ assert.equal(typedPrefill.data.lines[0].kind,"goods");assert.equal(typedPrefill.data.lines[0].code,"0007");assert.equal(typedPrefill.data.lines[0].qty,230);
+
  directEv(`var last=null,lastDialog=null,accepted=false,revokeOnSession=false;
   window.confirm=()=>accepted;
   realNew=originalNew;
@@ -149,6 +152,10 @@ ev("var published=[];ensureShell=()=>new Node();syncShell=()=>{};render=()=>publ
  assert.equal(directEv("lastDialog.closed"),true);assert.deepEqual(JSON.parse(directEv("JSON.stringify(events)")),[["form","act","service"]]);
  directEv("openSource();pick(0)");await directEv("last");
  assert.deepEqual(JSON.parse(directEv("JSON.stringify(events)")),[["form","upd2",""]]);
+ directEv("openSource();invoice.lines[0].kind='goods';accepted=true;pick(1)");
+ assert.equal(directEv("lastDialog.closed"),false);
+ assert.deepEqual(JSON.parse(directEv("JSON.stringify(events)")),[["alert","В счёте есть товары. Выберите УПД."]]);
+ directEv("delete invoice.lines[0].kind");
  directEv("openSource();user.actor='other';pick(0)");
  assert.equal(directEv("lastDialog.closed"),false);assert.equal(directEv("events.length"),0);
  directEv("openSource();revokeOnSession=true;pick(0)");await directEv("last");

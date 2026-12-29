@@ -187,6 +187,8 @@ def check(path, expect_all_new=False):
         target=(work/"new"/"mini1c"/"deploy"/"update-pilot.sh").read_text().split("\ntarget=",1)[1].splitlines()[0]
         if target=="0.1.1-alpha34":
             assert current-previous <= {("ledger","0023_upd_footer_template")}, "unexpected changed migration graph"
+        elif target=="0.1.1-alpha35":
+            assert current-previous <= {("ledger","0024_invoice_line_classification"),("ledger","0025_realization_signer_defaults")}, "unexpected changed migration graph"
         else:
             assert previous==current,"same-schema update changed migration graph"
     if expect_all_new:

@@ -37,6 +37,15 @@ node scripts/test_passkey_ui.cjs
 node scripts/test_catalog_picker_ui.cjs
 node scripts/test_workspace_ui.cjs
 node scripts/test_updates_ui.cjs
+node scripts/test_realization_signer_defaults_client.cjs
+node scripts/test_rebuilt_statement_scope.cjs
+node scripts/test_rebuilt_transfer_scope.cjs
+node scripts/test_low_opacity_palette.cjs
+python deploy/release/test_package_alpha35.py
+# Exact prior package source is provisioned and digest-checked by the hosted job.
+: "${MINI_PREVIOUS_SOURCE:?predecessor source required for alpha35 migration tests}"
+python scripts/test_combined_0024_0025_guard.py "$MINI_PREVIOUS_SOURCE"
+python scripts/test_signer_defaults_upgrade.py "$MINI_PREVIOUS_SOURCE" .
 python scripts/test_workspace_rollback_guard.py
 python scripts/test_workspace_compatible_guard.py
 python scripts/test_public_demo_fixture.py
