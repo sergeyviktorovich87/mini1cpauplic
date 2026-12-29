@@ -74,7 +74,20 @@ def validate_invoice(org,data,exclude_draft=None):
     if type(vat)!=str or vat not in INVOICE_VAT:raise Reject("invalid_vat")
     contract=string(data["contract"],180,True)
     if type(data["lines"])!=list or not 1<=len(data["lines"])<=100:raise Reject("invalid_lines")
-    lines=[total_for(l) for l in data["lines"]]
+    lines=[]
+    for l in data["lines"]:
+        if type(l)!=dict or not {"name","unit","qty","price"}<=set(l)<={"name","unit","qty","price","kind","catalog_id","code"}:raise Reject("invalid_line")
+        line=total_for({k:l[k] for k in ("name","unit","qty","price")})
+        kind=l.get("kind")
+        if kind is not None and kind not in ("goods","service"):raise Reject("invalid_line_kind")
+        code=string(l.get("code",""),30,True)
+        if code and kind is None:raise Reject("invalid_line_kind")
+        if "catalog_id" in l:
+            from .models import CatalogItem
+            item=CatalogItem.objects.filter(id=uuid(l["catalog_id"]),organization=org,archived=False).first()
+            if not item or (item.name,item.unit,item.kind,item.code)!=(line["name"],line["unit"],kind,code):raise Reject("catalog_classification_conflict",409)
+        if kind is not None:line.update(kind=kind,code=code)
+        lines.append(line)
     total=integer(sum(l["total"] for l in lines),1,MAX)
     r=0 if vat=="none" else int(vat)
     # Exact half-up of gross-included VAT, no float.
@@ -90,12 +103,14 @@ def create_invoice(org,data,exclude_draft=None):
     # Do not commit an issued document the exact print renderer cannot handle.
     # The enclosing mutation transaction also rolls back the numbering reservation.
     from .pdf import invoice_document,statement_movement_reference
-    invoice_document(dict(number=number,template="invoice-v3",date=d,due=due,status="issued",demo=demo,seller=seller,buyer=buyer,contract=contract,vat=vat,total=total,vat_total=vat_total,paid=0,lines=lines,note=data.get("note",""),print_assets=pdf_assets(print_assets)))
+    invoice_document(dict(number=number,template="invoice-v3",date=d,due=due,status="issued",demo=demo,seller=seller,buyer=buyer,contract=contract,vat=vat,total=total,vat_total=vat_total,paid=0,lines=[{k:v for k,v in l.items() if k not in ("kind","code")} for l in lines],note=data.get("note",""),print_assets=pdf_assets(print_assets)))
     # An issued contract is copied verbatim into later payment/sale rows.
     # Check its future print-bound text while the invoice is still editable.
     statement_movement_reference("",contract)
     i=Invoice.objects.create(organization=org,party=p,buyer_name=p.name,number=number,year=d.year,date=d,due=due,vat=vat,contract=contract,total=total,vat_total=vat_total)
-    InvoiceLine.objects.bulk_create([InvoiceLine(invoice=i,position=j,**l) for j,l in enumerate(lines,1)])
+    from .models import InvoiceLineClassification
+    objects=InvoiceLine.objects.bulk_create([InvoiceLine(invoice=i,position=j,**{k:v for k,v in l.items() if k not in ("kind","code")}) for j,l in enumerate(lines,1)])
+    InvoiceLineClassification.objects.bulk_create([InvoiceLineClassification(line=o,kind=l["kind"],code=l["code"]) for o,l in zip(objects,lines) if "kind" in l])
     if print_assets:
         from .models import InvoicePrintAssets
         InvoicePrintAssets.objects.create(invoice=i,**print_assets)

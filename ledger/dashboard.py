@@ -63,11 +63,22 @@ def drafts_base(org,month):
     if month:q=q.filter(data__date__startswith=month[0]+'-')
     return q
 
+def draft_line_total(line):
+    # Drafts persist immutable catalog classification alongside the arithmetic
+    # fields. Keep total_for's strict monetary contract and reject unexpected
+    # persisted metadata; do not re-read mutable catalog records.
+    fields={"name","unit","qty","price"}
+    if type(line)!=dict or set(line) not in (fields,fields|{"kind","code"}):raise Reject("invalid_line")
+    if "kind" in line:
+        if line["kind"] not in ("goods","service"):raise Reject("invalid_line_kind")
+        string(line["code"],30,True)
+    return total_for({k:line[k] for k in fields})["total"]
+
 def drafts_read(request,org):
     page=page_param(request);month=month_param(request)
     q=search(drafts_base(org,month),request,'party__name','data__number')
     count=q.count();rows=q.select_related('party').order_by('id')[(page-1)*50:page*50]
-    return {'count':count,'page':page,**profile_flags(org),'rows':[{'id':i.id,'data':i.data,'buyer':i.party.name,'total':sum(total_for(l)['total'] for l in i.data['lines'])} for i in rows]}
+    return {'count':count,'page':page,**profile_flags(org),'rows':[{'id':i.id,'data':i.data,'buyer':i.party.name,'total':sum(draft_line_total(l) for l in i.data['lines'])} for i in rows]}
 
 @require_GET
 def summary(request,org_id):

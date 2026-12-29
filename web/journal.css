@@ -215,3 +215,11 @@ html[data-mini-theme="dark"][data-mini-accent="blue"] :is(.mini-work:has(.jr-too
    panel opacity. The sticky scrolled state, modals and invoice action dock
    stay solid. Text and controls never inherit a surface opacity. */
 @media(max-width:760px){.mini-mobilebar:is(.jr-bar,.invoice-mobile-header)[data-mini-at-top]{background:var(--surface)}}
+
+/* Optional 55–75% glass: strengthen ink only when the user requests less opacity.
+   Opaque scrolled headers, controls, dialogs and sidebar remain unchanged. */
+:is([data-mini-opacity="55"],[data-mini-opacity="60"],[data-mini-opacity="65"],[data-mini-opacity="70"],[data-mini-opacity="75"]):not([data-mini-theme="dark"]){--muted:#353b51;--sub:#353b51;--accent-dark:#35256f;--red:#812d2d;--green:#095043;--amber:#65420f;--glass-muted:#353b51;--glass-sub:#353b51;--glass-link:#35256f}
+:is([data-mini-opacity="55"],[data-mini-opacity="60"],[data-mini-opacity="65"],[data-mini-opacity="70"],[data-mini-opacity="75"])[data-mini-theme="dark"]{--muted:#edf2ff;--sub:#edf2ff;--accent-dark:#f1e7ff;--red:#ffd8d4;--green:#baffe3;--amber:#ffeeb8;--glass-muted:#edf2ff;--glass-sub:#edf2ff;--glass-link:#f1e7ff}
+html:is([data-mini-opacity="55"],[data-mini-opacity="60"],[data-mini-opacity="65"],[data-mini-opacity="70"],[data-mini-opacity="75"]) :is(.mini-work:has(.jr-toolbar,.strict-invoice),.bulk-catalog-dialog){--muted:var(--glass-muted);--sub:var(--glass-sub);--accent-dark:var(--glass-link)}
+/* Match the more specific dark-blue journal palette at the low settings. */
+html[data-mini-theme="dark"]:is([data-mini-opacity="55"],[data-mini-opacity="60"],[data-mini-opacity="65"],[data-mini-opacity="70"],[data-mini-opacity="75"]) :is(.mini-work:has(.jr-toolbar,.strict-invoice),.bulk-catalog-dialog){--muted:var(--glass-muted);--sub:var(--glass-sub);--accent-dark:var(--glass-link)}

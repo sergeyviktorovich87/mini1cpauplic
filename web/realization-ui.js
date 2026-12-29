@@ -85,6 +85,7 @@ function realNew(source=null){
  let dialog;const choices=[["upd2","УПД","Продажа товара · статус 2"],["act","Акт выполненных работ","Оказание услуг"]];
  dialog=modal(source?"Создать на основании":"Новый документ",el("div",{class:"real-choices"},choices.map(([kind,name,desc])=>el("button",{class:"real-choice",type:"button",click:()=>{
   if(!navigationAllowed()||source&&!realCurrent(source.s))return;
+  if(source&&kind==="act"&&source.inv.lines.some(l=>l.kind==="goods")){alert("В счёте есть товары. Выберите УПД.");return;}
   if(source&&kind==="act"&&!confirmInvoiceAct())return;
   dialog.close();
   run(async()=>{
@@ -98,7 +99,7 @@ function realNew(source=null){
  dialog.classList.add("real-new-dialog");
 }
 function realInvoicePrefill(kind,inv){
- return {status:"draft",party_name:inv.buyer.name,data:{...realDocDefaults(kind),party:inv.party,invoice:inv.id,invoice_reference:{number:inv.number,date:inv.date},contract:inv.contract,vat:inv.vat,lines:inv.lines.map(l=>({...l,kind:kind==="act"?"service":""}))}}
+ return {status:"draft",party_name:inv.buyer.name,data:{...realDocDefaults(kind),party:inv.party,invoice:inv.id,invoice_reference:{number:inv.number,date:inv.date},contract:inv.contract,vat:inv.vat,lines:inv.lines.map(l=>({...l,kind:kind==="act"?"service":(l.kind||"")}))}}
 }
 function realField(label,name,value="",type="text",required=false,maxlength=null){
  if(maxlength===null&&["qty","price","number"].includes(name))maxlength=name==="number"?8:16;
@@ -123,23 +124,56 @@ function realCopyChoice(s,id,assets){
  },true);
  dialog=modal("Графическая копия",el("div",{},text("Изображения только продавца. Это неподписанная копия, не электронная подпись и не подтверждение приёмки. Оригинальная форма для ручной подписи останется неизменной."),choice.element,create));
 }
+function realPrepareSignerError(error,paper){
+ if(error?.code!=="signers_required")return false;
+ alert(paper?"Заполните ФИО и должность сдающего в черновике (Редактировать → Подписанты).":"Заполните ФИО и должность сдающего и принимающего в черновике (Редактировать → Подписанты).");return true;
+}
+function realDetailRow(label,value){return row(el("span",{},label),el("span",{},value))}
 async function realDetail(id){
  const s=realScope(),r=await realFetch(s,"realizations/"+encodeURIComponent(id));if(!r)return;
  const d=r.data,prepared=r.status==="prepared";
  const lineRows=d.lines.map(l=>row(el("div",{},el("b",{},l.name),text(decimal(l.qty,3)+" "+l.unit+" × "+displayMoney(l.price)),l.kind==="goods"?text("Товар"):text("Услуга")),el("b",{class:"mini-amount"},displayMoney(l.total))));
- const details=panel(el("div",{class:"hero-top"},realBadge(r),chip(d.kind==="upd2"?"УПД-2 · первичный":"Акт работ")),el("strong",{class:"summary-amount"},displayMoney(d.total)),text("Проект · не подписан. Не создаёт оплат или проводок."),row("Контрагент",r.party_name||"—"),row("Дата документа",shortDate(d.date)),row("Дата передачи / работ",shortDate(d.event_date)),d.period_from?row("Период",shortDate(d.period_from)+" — "+shortDate(d.period_to)):null,d.location?row("Адрес / объект",d.location):null,d.contract?row("Основание",d.contract):null,d.invoice_reference?row("Связан счёт","№ "+d.invoice_reference.number+" от "+shortDate(d.invoice_reference.date)):null,row("НДС",d.vat==="none"?"Без НДС":d.vat+"% · "+displayMoney(d.vat_total)),row("Передал / сдал",d.seller_position+" "+d.seller_name),d.seller_authority?row("Полномочия сдающей стороны",d.seller_authority):null,row("Принял",d.buyer_position+" "+d.buyer_name),d.buyer_authority?row("Полномочия принимающей стороны",d.buyer_authority):null);
+ const details=panel(el("div",{class:"hero-top"},realBadge(r),chip(d.kind==="upd2"?"УПД-2 · первичный":"Акт работ")),el("strong",{class:"summary-amount"},displayMoney(d.total)),text("Проект · не подписан. Не создаёт оплат или проводок."),realDetailRow("Контрагент",r.party_name||"—"),realDetailRow("Дата документа",shortDate(d.date)),realDetailRow("Дата передачи / работ",shortDate(d.event_date)),d.period_from?realDetailRow("Период",shortDate(d.period_from)+" — "+shortDate(d.period_to)):null,d.location?realDetailRow("Адрес / объект",d.location):null,d.contract?realDetailRow("Основание",d.contract):null,d.invoice_reference?realDetailRow("Связан счёт","№ "+d.invoice_reference.number+" от "+shortDate(d.invoice_reference.date)):null,realDetailRow("НДС",d.vat==="none"?"Без НДС":d.vat+"% · "+displayMoney(d.vat_total)),realDetailRow("Передал / сдал",(d.seller_position+" "+d.seller_name).trim()||"—"),d.seller_authority?realDetailRow("Полномочия сдающей стороны",d.seller_authority):null,realDetailRow("Принял",(d.buyer_position+" "+d.buyer_name).trim()||"—"),d.buyer_authority?realDetailRow("Полномочия принимающей стороны",d.buyer_authority):null);
  const actions=el("div",{class:"real-actions"},
-  prepared&&r.paper_ready&&canWrite()?button("Скачать форму для подписи",()=>run(()=>downloadPDF("realizations/"+id+"/paper",r.revision,"realization-paper-"+d.kind+"-"+d.date.slice(0,4)+"-"+r.number+".pdf")),true):canWrite()?button("Подготовить печатную форму",()=>{if(navigationAllowed()&&window.confirm("Зафиксировать форму для ручной подписи? Это не подписанный документ и не подтверждение приёмки. Если изменится год составления, проверьте нумерацию до подписания."))run(async()=>{try{await realWrite(s,"realizations/paper",{document:id})}catch(e){if(e.code==="paper_number_year_review_required"){alert("Год номера отличается от текущего. Проверьте нумерацию и дату составления перед печатью.");return}if(e.code==="paper_party_details_required"){alert("Для печатной формы нужны полные реквизиты сторон в подготовленном документе.");return}throw e}})},true):null,
+  prepared&&r.paper_ready&&canWrite()?button("Скачать форму для подписи",()=>run(()=>downloadPDF("realizations/"+id+"/paper",r.revision,"realization-paper-"+d.kind+"-"+d.date.slice(0,4)+"-"+r.number+".pdf")),true):canWrite()?button("Подготовить печатную форму",()=>{if(navigationAllowed()&&window.confirm("Зафиксировать форму для ручной подписи? Это не подписанный документ и не подтверждение приёмки. Если изменится год составления, проверьте нумерацию до подписания."))run(async()=>{try{await realWrite(s,"realizations/paper",{document:id})}catch(e){if(realPrepareSignerError(e,true))return;if(e.code==="paper_number_year_review_required"){alert("Год номера отличается от текущего. Проверьте нумерацию и дату составления перед печатью.");return}if(e.code==="paper_party_details_required"){alert("Для печатной формы нужны полные реквизиты сторон в подготовленном документе.");return}throw e}})},true):null,
   prepared&&r.paper_ready&&canWrite()?(r.copy_ready?button("Скачать копию с изображениями",()=>run(()=>downloadPDF("realizations/"+id+"/copy",r.revision,"realization-copy-"+d.kind+"-"+r.number+".pdf")),true):Object.keys(r.copy_assets||{}).length?button("Копия с изображениями",()=>realCopyChoice(s,id,r.copy_assets)):null):null,
-  prepared?button("Скачать PDF проекта",()=>run(()=>downloadPDF("realizations/"+id+"/preview",r.revision,"realization-preview-"+r.number+".pdf")),true):canWrite()?button("Подготовить документ",()=>{if(!navigationAllowed())return;if(window.confirm("Зафиксировать проект? После этого исходные данные изменять нельзя. Документ останется неподписанным."))run(()=>realWrite(s,"realizations/prepare",{draft:id}))},true):null,
+  prepared?button("Скачать PDF проекта",()=>run(()=>downloadPDF("realizations/"+id+"/preview",r.revision,"realization-preview-"+r.number+".pdf")),true):canWrite()?button("Подготовить документ",()=>{if(!navigationAllowed())return;if(window.confirm("Зафиксировать проект? После этого исходные данные изменять нельзя. Документ останется неподписанным."))run(async()=>{try{await realWrite(s,"realizations/prepare",{draft:id})}catch(e){if(!realPrepareSignerError(e,false))throw e}})},true):null,
   !prepared&&canWrite()?button("Редактировать",()=>{if(navigationAllowed())run(()=>realForm(d.kind,r))}):null,
   !prepared&&org.role==="owner"?button("Удалить черновик",()=>realDiscard(r,s)):null);
  open(realTitle(r),el("div",{class:"detail-stack real-details"},details,panel(el("h2",{},"Позиции"),lineRows),actions),d.kind==="upd2"?"Первичный документ, не счёт-фактура":"Оказание услуг",null,false)
 }
+// Explicit choice of transfer role. Fetch only the exact organization/party, never infer receipt or signers.
+async function realPrefillTransfer(s,formNode,side,buyerId,currentBuyer,changed){
+ const seller=side==="consignor";if(!seller&&side!=="consignee")return;
+ const current=()=>realCurrent(s)&&canWrite()&&formNode.isConnected&&app.contains(formNode)&&(seller||currentBuyer()===buyerId);
+ if(!current())return;if(!seller&&!buyerId){alert("Сначала выберите покупателя.");return}
+ const target=[side,side+"_address"].map(k=>formNode.querySelector("[name='"+k+"']"));if(target.some(x=>!x))return;
+ const before=target.map(x=>x.value),unchanged=()=>current()&&target.every((x,j)=>x.value===before[j]);
+ const response=await readDocumentData(s,seller?"profile":"buyers?"+new URLSearchParams({selected:buyerId}),()=>unchanged());
+ if(!response||!unchanged())return;
+ const item=seller?response.profile:Array.isArray(response.rows)&&response.rows.length===1&&response.rows[0].id===buyerId&&!response.rows[0].archived?response.rows[0]:null;
+ const name=seller?item?.name:item?.details?.name||item?.name,address=seller?item?.address:item?.details?.address;
+ const safe=v=>typeof v==="string"&&v.trim()&&[...v].length<=190&&!/[\u0000-\u001f\u007f]/.test(v)?v.trim():"";
+ const proposed=[safe(name),safe(address)];if(!proposed[0]){alert("Реквизиты стороны не заполнены. Укажите данные вручную.");return}
+ if(!window.confirm("Подставить реквизиты "+(seller?"продавца":"покупателя")+"?\n"+proposed[0]+(proposed[1]?"\n"+proposed[1]:"\nАдрес не указан; существующее значение не изменится.")+"\nПодтвердите, что эта сторона действительно является "+(seller?"грузоотправителем":"грузополучателем")+"."))return;
+ if(!unchanged()||!await session()||!unchanged())return;
+ for(let j=0;j<target.length;j++)if(proposed[j])target[j].value=proposed[j];changed();alert("Реквизиты подставлены. Проверьте перед сохранением.");
+}
+async function realDraftSignerData(s,kind,record=null){
+ const d=record?.data||realDocDefaults(kind),keys=["seller_position","seller_name","seller_authority"];
+ // A persisted record or explicit signer choice is never modified by defaults.
+ if(record?.id||keys.some(k=>d[k]))return d;
+ const profile=await realFetch(s,"profile");
+ if(!profile||!realCurrent(s)||!canWrite()||orgProfileReady!==true)return null;
+ const defaults=profile.realization_defaults;
+ if(!defaults||typeof defaults!=="object"||typeof defaults.seller_position!=="string"||typeof defaults.seller_name!=="string"||typeof defaults.seller_authority!=="string"||!defaults.seller_position||!defaults.seller_name)return d;
+ return {...d,...Object.fromEntries(keys.map(k=>[k,defaults[k]]))}
+}
 async function realForm(kind,record=null){
  if(!canWrite()||orgProfileReady!==true)return;
- const s=realScope(),d=record?.data||realDocDefaults(kind);
- if(!["act","upd2"].includes(kind)||d.kind!==kind||record&&record.status!=="draft")return;
+ if(!["act","upd2"].includes(kind)||record&&(record.status!=="draft"||record.data?.kind!==kind))return;
+ const s=realScope(),d=await realDraftSignerData(s,kind,record);
+ if(!d||!realCurrent(s)||!canWrite()||orgProfileReady!==true)return;
  let buyer=d.party?{id:d.party,name:record?.party_name||""}:null,linked=d.invoice?{id:d.invoice,...d.invoice_reference}:null,dirty=!!record&&!record.id;
  const formNode=el("form",{class:"real-form",submit:e=>{e.preventDefault();if(!navigationAllowed())return;run(async()=>{const payload=collect();await realWrite(s,"realizations",{draft:record?.id||null,document:payload})})}});
  const buyerLabel=el("span",{},buyer?.name||"Выбрать контрагента"),invoiceLabel=el("p",{class:"real-invoice-label"},""),amount=el("b",{class:"mini-amount"},"0 ₽"),rows=el("div",{class:"real-line-list"});
@@ -171,15 +205,16 @@ async function realForm(kind,record=null){
   const lock=!!linked;buyerButton.disabled=lock;invoiceButton.hidden=lock;detach.hidden=!lock;pick.hidden=lock;add.hidden=lock;
   const contractCtrl=formNode.querySelector("[name=contract]"),vatCtrl=formNode.querySelector("[name=vat]");contractCtrl.readOnly=lock;vatCtrl.disabled=lock;
   for(const node of rows.children)setLineLock(node,lock);
-  invoiceLabel.textContent=lock?"Связан полный счёт № "+linked.number+" от "+shortDate(linked.date)+". Строки, контрагент и НДС берутся из счёта. Вид товара/услуги задайте явно.":"Без привязки к счёту."
+  invoiceLabel.textContent=lock?"Связан полный счёт № "+linked.number+" от "+shortDate(linked.date)+". Строки, контрагент и НДС берутся из счёта. Уточните вид только для неизвестных позиций.":"Без привязки к счёту."
  }
  async function applyInvoice(item){
   if(!realCurrent(s))return;
   const inv=await realFetch(s,"invoices/"+encodeURIComponent(item.id));if(!inv||inv.status!=="issued")return;
+  if(kind==="act"&&inv.lines.some(l=>l.kind==="goods")){alert("В счёте есть товары. Выберите УПД.");return;}
   if(kind==="act"&&!confirmInvoiceAct())return;
   linked={id:inv.id,number:inv.number,date:inv.date};buyer={id:inv.party,name:inv.buyer.name};buyerLabel.textContent=buyer.name;
   formNode.querySelector("[name=contract]").value=inv.contract;formNode.querySelector("[name=vat]").value=inv.vat;
-  rows.replaceChildren();for(const line of inv.lines)addLine({...line,kind:kind==="act"?"service":""});syncLinked();changed()
+  rows.replaceChildren();for(const line of inv.lines)addLine({...line,kind:kind==="act"?"service":(line.kind||"")});syncLinked();changed()
  }
  function collect(){
   const read=k=>realRead(formNode,k),doc={party:buyer?.id||null,invoice:linked?.id||null,kind,number:documentNumber(read("number")),date:read("date"),event_date:read("event_date"),period_from:read("period_from")||null,period_to:read("period_to")||null,location:read("location"),contract:read("contract"),vat:read("vat"),seller_position:read("seller_position"),seller_name:read("seller_name"),buyer_position:read("buyer_position"),buyer_name:read("buyer_name"),seller_authority:read("seller_authority"),buyer_authority:read("buyer_authority"),lines:[]};
@@ -204,7 +239,7 @@ async function realForm(kind,record=null){
   realField("Основание / договор","contract",d.contract||"","text",false,180),
   realField("Адрес / объект","location",d.location||"","text",false,190),realField("Период с","period_from",d.period_from,"date"),realField("Период по","period_to",d.period_to,"date")));
  const sign=el("section",{class:"panel real-form-panel"},el("h2",{},"Подписанты"),text("Укажите фактические данные. Неизвестные данные принимающей стороны можно оставить пустыми для заполнения на бумаге."),el("div",{class:"real-form-grid"},[["seller_position","Должность сдающего",90],["seller_name","ФИО сдающего",90],["seller_authority","Основание полномочий сдающего",190],["buyer_position","Должность принимающего",90],["buyer_name","ФИО принимающего",90],["buyer_authority","Основание полномочий принимающего",190]].map(([k,label,m])=>realField(label,k,d[k]||"","text",false,m))));
- const transfer=kind==="upd2"?el("section",{class:"panel real-form-panel"},el("h2",{},"Передача товара"),text("Данные приёмки не подставляются автоматически. Неизвестного ответственного покупателя можно вписать на бумаге."),el("div",{class:"real-form-grid"},Object.entries(realTransferLabels).map(([k,label])=>realField(label,k,d.transfer?.[k]||"",k==="received_date"?"date":"text",false,190)))):null;
+ const transfer=kind==="upd2"?el("section",{class:"panel real-form-panel"},el("h2",{},"Передача товара"),text("Если грузоотправитель — продавец, а грузополучатель — покупатель, подставьте их реквизиты. Дату приёмки и ответственных укажите отдельно."),el("div",{class:"real-form-choices"},button("Грузоотправитель — продавец",()=>{if(navigationAllowed())run(()=>realPrefillTransfer(s,formNode,"consignor",null,()=>buyer?.id,changed))}),button("Грузополучатель — покупатель",()=>{if(navigationAllowed())run(()=>realPrefillTransfer(s,formNode,"consignee",buyer?.id,()=>buyer?.id,changed))})),el("div",{class:"real-form-grid"},Object.entries(realTransferLabels).map(([k,label])=>realField(label,k,d.transfer?.[k]||"",k==="received_date"?"date":"text",false,190)))):null;
  formNode.append(...[meta,el("section",{class:"panel real-form-panel"},el("h2",{},"Позиции"),el("div",{class:"real-form-choices"},pick,add),rows,el("div",{class:"real-form-total"},el("span",{},"Итого"),amount)),transfer,sign,el("div",{class:"real-actions"},el("button",{type:"submit",class:"btn primary"},"Сохранить черновик"))].filter(Boolean));
  if(!realCurrent(s))return;
  open(record?.id?realTitle(record):kind==="act"?"Новый акт":"Новый УПД-2",formNode,kind==="act"?"Работы и услуги":"Первичный передаточный документ, не счёт-фактура",null,false);

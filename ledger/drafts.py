@@ -16,7 +16,7 @@ def save_draft(org,data):
     if "confirm_historical_vat_change" in data and (not historical_change or data["confirm_historical_vat_change"] is not True):raise Reject("invalid_historical_vat_confirmation")
     p,number,d,due,vat,contract,lines,total,vat_total=validate_invoice(org,data["invoice"],dr.id if dr else None)
     if not OrganizationProfile.objects.filter(organization=org).exists():raise Reject("seller_profile_required",409)
-    clean={"party":str(p.id),"number":number,"date":d.isoformat(),"due":due.isoformat(),"vat":vat,"contract":contract,"lines":[{k:l[k] for k in ("name","unit","qty","price")} for l in lines]}
+    clean={"party":str(p.id),"number":number,"date":d.isoformat(),"due":due.isoformat(),"vat":vat,"contract":contract,"lines":[{k:l[k] for k in ("name","unit","qty","price","kind","code") if k in l} for l in lines]}
     from .stamp_assets import resolve
     selection=data["invoice"].get("print_assets",dr.data.get("print_assets",{}) if dr else {})
     if selection or "print_assets" in data["invoice"]:
@@ -85,5 +85,5 @@ def detail(request,org_id,invoice_id):
         if not i:raise Reject("not_found",404)
         if not hasattr(i,"snapshot"):raise Reject("legacy_snapshot_missing",409)
         paid=amount_paid(i,"pay");sold=amount_paid(i,"sale")
-        return {"id":str(i.id),"number":i.number,"date":i.date.isoformat(),"payment_due":i.due.isoformat(),"party":str(i.party_id),"seller":i.snapshot.seller,"buyer":i.snapshot.buyer,"demo":i.snapshot.demo,"contract":i.contract,"vat":i.vat,"total":i.total,"vat_total":i.vat_total,"paid":paid,"sold":sold,"due":i.total-paid,"status":i.status,"lines":list(i.lines.order_by("position").values("name","unit","qty","price","total")),"payment_qr_available":False,"note":i.memo.note if hasattr(i,"memo") else ""}
+        return {"id":str(i.id),"number":i.number,"date":i.date.isoformat(),"payment_due":i.due.isoformat(),"party":str(i.party_id),"seller":i.snapshot.seller,"buyer":i.snapshot.buyer,"demo":i.snapshot.demo,"contract":i.contract,"vat":i.vat,"total":i.total,"vat_total":i.vat_total,"paid":paid,"sold":sold,"due":i.total-paid,"status":i.status,"lines":[dict({k:getattr(l,k) for k in ("name","unit","qty","price","total")},**({"kind":l.classification.kind,"code":l.classification.code} if hasattr(l,"classification") else {})) for l in i.lines.select_related("classification").order_by("position")],"payment_qr_available":False,"note":i.memo.note if hasattr(i,"memo") else ""}
     return snapshot_response(request,org_id,read)

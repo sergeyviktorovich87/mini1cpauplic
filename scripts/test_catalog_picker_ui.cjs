@@ -13,23 +13,23 @@ const context=vm.createContext({document:{hidden:false,addEventListener(){},quer
 vm.runInContext(fs.readFileSync("web/server-ui.js","utf8").replace(/run\(start\);\s*$/,""),context);
 const ev=s=>vm.runInContext(s,context);
 const a={id:"a",role:"owner",revision:4};
-const item={id:"x",name:"Монтаж",unit:"м",price:123456,code:"МОН-123",archived:false};
+const item={id:"x",name:"Монтаж",unit:"м",price:123456,code:"МОН-123",kind:"goods",archived:false};
 const responses=[],calls=[];context.a=a;context.item=item;
 context.mockApi=async(path,method)=>{calls.push({path,method});let r=responses.shift();if(typeof r==="function")r=await r();if(r instanceof Error)throw r;if(!r)throw Error("unexpected request");return r};
 ev("api=mockApi; var dirty=0, recalcs=0; var seenDialog; var chooseCount=0; session=async()=>{const s=await api('session','GET');user=s;org=s.organizations.find(x=>x.id===org?.id)||null;return true}; chooseOrg=()=>{chooseCount++;app.replaceChildren()}; modal=(title,body)=>{seenDialog=el('dialog',{},body);app.append(seenDialog);seenDialog.showModal();return seenDialog};");
 const response=(rows=[item],revision=4)=>({rows,count:rows.length,page:1,revision});
 const session=(role="owner")=>({authenticated:true,actor:"1",appearance_scope:"scope1",organizations:[{...a,role}]});
 const editor=new FakeNode("form"),block=new FakeNode("details");block.dataset.line="0";editor.append(block);
-const fields={};for(const [k,v] of Object.entries({name:"Manual",unit:"шт",price:"5.00",qty:"3.000"})){const n=new FakeNode("input");n.name=k+"0";n.value=v;fields[k]=n;block.append(n)}
+const fields={};for(const [k,v] of Object.entries({name:"Manual",unit:"шт",price:"5.00",qty:"3.000",kind:"",catalog_id:"",code:""})){const n=new FakeNode("input");n.name=k+"0";n.value=v;fields[k]=n;block.append(n)}
 context.editor=editor;context.block=block;
-const setup=()=>{app.replaceChildren(editor);Object.assign(fields.name,{value:"Manual"});fields.unit.value="шт";fields.price.value="5.00";fields.qty.value="3.000";ev("user={actor:'1',appearance_scope:'scope1',organizations:[a]};org=a;snapshot={revision:4};orgProfileReady=true;busy=false;pending=null;foregroundCheck=false;foregroundGate=null;app.hidden=false;dirty=0;recalcs=0;seenDialog=null;chooseCount=0")};
+const setup=()=>{app.replaceChildren(editor);Object.assign(fields.name,{value:"Manual"});fields.unit.value="шт";fields.price.value="5.00";fields.qty.value="3.000";fields.kind.value="";fields.catalog_id.value="";fields.code.value="";ev("user={actor:'1',appearance_scope:'scope1',organizations:[a]};org=a;snapshot={revision:4};orgProfileReady=true;busy=false;pending=null;foregroundCheck=false;foregroundGate=null;app.hidden=false;dirty=0;recalcs=0;seenDialog=null;chooseCount=0")};
 const finish=async()=>{for(let i=0;i<20&&ev("busy");i++)await new Promise(r=>setTimeout(r,0));assert.equal(ev("busy"),false)};
 const open=()=>ev("showInvoiceCatalog(invoiceCatalogScope(editor,block),()=>dirty++,()=>recalcs++)");
 const rows=()=>walk(ev("seenDialog"),n=>n.className?.includes("catalog-picker-row"));
 (async()=>{
  assert.equal(ev("invoiceCatalogText('𠀀'.repeat(190),190)"),true);assert.equal(ev("invoiceCatalogText('𠀀'.repeat(191),190)"),false);
  setup();responses.push(response([item,{...item,id:"old",archived:true}]),session());open();await finish();assert.equal(rows().length,1);assert.equal(calls[0].path,"orgs/a/catalog?active=1&page=1&q=");
- responses.push(session());rows()[0].click();await finish();assert.equal(fields.name.value,"Монтаж");assert.equal(fields.unit.value,"м");assert.equal(fields.price.value,"1234.56");assert.equal(fields.qty.value,"3.000");assert.equal(ev("dirty"),1);assert.equal(ev("recalcs"),1);assert.equal(ev("seenDialog.open"),false);assert.ok(calls.every(c=>c.method==="GET"));
+ responses.push(session());rows()[0].click();await finish();assert.equal(fields.name.value,"Монтаж");assert.equal(fields.unit.value,"м");assert.equal(fields.price.value,"1234.56");assert.equal(fields.qty.value,"3.000");assert.equal(fields.kind.value,item.kind);assert.equal(fields.code.value,item.code);assert.equal(fields.catalog_id.value,item.id);assert.equal(ev("dirty"),1);assert.equal(ev("recalcs"),1);assert.equal(ev("seenDialog.open"),false);assert.ok(calls.every(c=>c.method==="GET"));
  setup();responses.push(response([item],5),session());open();await finish();assert.equal(rows().length,0);assert.equal(fields.name.value,"Manual");
  setup();responses.push(response(),session("viewer"));open();await finish();assert.equal(rows().length,0);assert.equal(ev("chooseCount"),1);assert.equal(fields.name.value,"Manual");
  setup();responses.push(response(),session());open();await finish();responses.push(session("viewer"));rows()[0].click();await finish();assert.equal(fields.name.value,"Manual");assert.equal(ev("dirty"),0);
@@ -53,7 +53,7 @@ const rows=()=>walk(ev("seenDialog"),n=>n.className?.includes("catalog-picker-ro
  const done=walk(edit,n=>n.tagName==="button"&&n.children.includes("Готово"))[0];
  responses.push(session());done.click();await finish();
  assert.equal(actualLine.querySelector("[name='name0']").value,item.name);
- assert.equal(actualLine.querySelector("[name='qty0']").value,"3");
+ assert.equal(actualLine.querySelector("[name='qty0']").value,"3");assert.equal(actualLine.querySelector("[name='kind0']").value,item.kind);assert.equal(actualLine.querySelector("[name='code0']").value,item.code);assert.equal(actualLine.querySelector("[name='catalog_id0']").value,item.id);
  assert.match(actualLine.querySelector(".line-amount").textContent,/3[\s\u00a0]703,68/);
  assert.equal(issue["aria-disabled"],"false");assert.equal(save["aria-disabled"],"false");assert.equal(ev("activeDirty()"),true);
  const second={...item,id:"y",name:"Наладка",price:25000,kind:"service"};
