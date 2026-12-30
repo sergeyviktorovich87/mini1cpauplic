@@ -51,6 +51,10 @@ urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations/paper",realization.
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/realizations/copy",realization.copy_reserve),path("api/v1/orgs/<uuid:org_id>/realizations/<uuid:doc_id>/copy",realization.copy_download)]
 from ledger.updates import updates
 urlpatterns += [path("api/v1/updates", updates)]
+from ledger import catalog_import
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/directory-import/preview",catalog_import.preview),path("api/v1/orgs/<uuid:org_id>/directory-import/commit",catalog_import.commit)]
+from ledger import catalog_source
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/catalog-import-pending",catalog_source.pending),path("api/v1/orgs/<uuid:org_id>/catalog-import-pending/archive",catalog_source.archive)]
 from ledger.web import shell
 urlpatterns += [path("",shell),path("<path:asset>",shell)]
 
