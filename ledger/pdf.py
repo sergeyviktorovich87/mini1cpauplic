@@ -177,6 +177,11 @@ def invoice_document_v2(d):
 def invoice_document(d):
     if d.get("template")=="invoice-v1":return invoice_document_v1(d)
     if d.get("template")=="invoice-v2":return invoice_document_v2(d)
+    if d.get("template")=="invoice-v4-custom":
+        from .print_layout_render import render_invoice
+        if not d.get("layout"):raise Reject("print_layout_state_invalid",409)
+        return render_invoice(d,d["layout"]["payload"],d["layout"]["extra_page"])
+    if d.get("template") not in (None,"invoice-v3"):raise Reject("unsupported_template",409)
     from .classic_invoice import invoice
     return invoice(d,money,qty,date_words,amount_words,fmt_date)
 
@@ -240,7 +245,15 @@ def invoice(request,org_id,invoice_id):
         from .stamp_assets import pdf_assets
         a=i.print_assets if hasattr(i,"print_assets") else None
         images=pdf_assets({k:getattr(a,k) for k in ("stamp","signature") if a and getattr(a,k)})
-        return {"print_assets":images,"number":i.number,"template":i.print_meta.template if hasattr(i,"print_meta") else "invoice-v3","date":i.date,"due":i.due,"status":i.status,"demo":i.snapshot.demo,"seller":i.snapshot.seller,"buyer":i.snapshot.buyer,"contract":i.contract,"vat":i.vat,"total":i.total,"vat_total":i.vat_total,"paid":amount_paid(i,"pay"),"lines":list(i.lines.order_by("position").values("name","unit","qty","price","total")),"note":i.memo.note if hasattr(i,"memo") else ""}
+        template=i.print_meta.template if hasattr(i,"print_meta") else "invoice-v3"
+        frozen=None
+        if template=="invoice-v4-custom":
+            from .print_layout_render import frozen_layout,INVOICE_RENDERER
+            if a is None or not hasattr(a,"layout_snapshot") or a.layout_snapshot.renderer!=INVOICE_RENDERER:raise Reject("print_layout_state_invalid",409)
+            f=a.layout_snapshot
+            frozen={"payload":frozen_layout(f.layout,org,"invoice"),"extra_page":f.extra_page}
+        elif a is not None and hasattr(a,"layout_snapshot"):raise Reject("print_layout_state_invalid",409)
+        return {"layout":frozen,"print_assets":images,"number":i.number,"template":template,"date":i.date,"due":i.due,"status":i.status,"demo":i.snapshot.demo,"seller":i.snapshot.seller,"buyer":i.snapshot.buyer,"contract":i.contract,"vat":i.vat,"total":i.total,"vat_total":i.vat_total,"paid":amount_paid(i,"pay"),"lines":list(i.lines.order_by("position").values("name","unit","qty","price","total")),"note":i.memo.note if hasattr(i,"memo") else ""}
     return protected(request,org_id,snap,invoice_document,lambda d:f"invoice-{d['date'].year}-{d['number']}.pdf")
 @require_GET
 def statement_pdf(request,org_id,party_id):
