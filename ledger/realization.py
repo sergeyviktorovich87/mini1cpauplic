@@ -332,13 +332,24 @@ def reserve_copy(org,data):
     if hashlib.sha256(print_paper_specimen(d,activated=True)).hexdigest()!=paper.digest:raise Reject("paper_reproducibility_failed",409)
     selected=resolve(org,data["print_assets"])
     if not selected:raise Reject("invalid_print_assets")
-    pdf=print_paper_specimen(d,activated=True,illustrations=pdf_assets(selected))
-    copy=RealizationIllustratedCopy.objects.create(paper=paper,template=COPY_TEMPLATES[paper.template],digest=hashlib.sha256(pdf).hexdigest(),**selected)
+    layout=None;extra_page=False
+    template=COPY_TEMPLATES[paper.template]
+    if "print_layout" in data:
+        from .print_layout_render import confirm_choice,render_copy,COPY_RENDERERS
+        form="upd2-copy" if d["kind"]=="upd2" else "act-copy"
+        layout,extra_page=confirm_choice(org,form,d,selected,data["print_layout"])
+        template=COPY_RENDERERS[form]
+        pdf=render_copy(d,pdf_assets(selected),layout.payload,extra_page)
+    else:pdf=print_paper_specimen(d,activated=True,illustrations=pdf_assets(selected))
+    copy=RealizationIllustratedCopy.objects.create(paper=paper,template=template,digest=hashlib.sha256(pdf).hexdigest(),**selected)
+    if layout is not None:
+        from .models import CopyLayoutSnapshot
+        CopyLayoutSnapshot.objects.create(copy=copy,layout=layout,extra_page=extra_page,renderer=template)
     return {"id":str(r.pk),"copy_ready":True,"template":copy.template}
 
 @require_POST
 def copy_reserve(request,org_id):
-    return mutation(request,org_id,"realization-copy-reserve",["document","print_assets"],reserve_copy)
+    return mutation(request,org_id,"realization-copy-reserve",["document","print_assets"],reserve_copy,optional=("print_layout",))
 
 @require_GET
 def copy_download(request,org_id,doc_id):
@@ -350,12 +361,23 @@ def copy_download(request,org_id,doc_id):
     def snap(org):
         c=RealizationIllustratedCopy.objects.filter(paper__document_id=doc_id,paper__document__organization=org,paper__document__status="prepared").select_related("paper__document","stamp","signature").first()
         if not c:raise Reject("not_found",404)
-        if c.paper.template not in COPY_TEMPLATES or c.template!=COPY_TEMPLATES[c.paper.template]:raise Reject("unsupported_template",409)
+        if c.paper.template not in COPY_TEMPLATES:raise Reject("unsupported_template",409)
+        from .print_layout_render import COPY_RENDERERS,frozen_layout
+        form="upd2-copy" if c.paper.document.kind=="upd2" else "act-copy"
+        frozen=None
+        if c.template==COPY_RENDERERS[form]:
+            if not hasattr(c,"layout_snapshot") or c.layout_snapshot.renderer!=c.template:raise Reject("print_layout_state_invalid",409)
+            f=c.layout_snapshot
+            frozen={"payload":frozen_layout(f.layout,org,form),"extra_page":f.extra_page}
+        elif c.template!=COPY_TEMPLATES[c.paper.template] or hasattr(c,"layout_snapshot"):raise Reject("unsupported_template",409)
         selected={k:getattr(c,k) for k in KINDS if getattr(c,k)}
         if not selected or any(a.kind!=k or a.organization_id!=org.id for k,a in selected.items()):raise Reject("invalid_print_assets",409)
-        return {"data":paper_snapshot(c.paper.document,c.paper.template),"digest":c.digest,"images":pdf_assets(selected)}
+        return {"data":paper_snapshot(c.paper.document,c.paper.template),"digest":c.digest,"images":pdf_assets(selected),"layout":frozen}
     def render(s):
-        pdf=print_paper_specimen(s["data"],activated=True,illustrations=s["images"])
+        if s["layout"]:
+            from .print_layout_render import render_copy
+            pdf=render_copy(s["data"],s["images"],s["layout"]["payload"],s["layout"]["extra_page"])
+        else:pdf=print_paper_specimen(s["data"],activated=True,illustrations=s["images"])
         if hashlib.sha256(pdf).hexdigest()!=s["digest"]:raise Reject("paper_reproducibility_failed",409)
         return pdf
     return protected(request,org_id,snap,render,lambda s:f"realization-copy-{s['data']['kind']}-{day(s['data']['date']).year}-{s['data']['number']}.pdf",roles=("owner","editor"))

@@ -1,0 +1,123 @@
+name: Mini1C print constructor browser Phase3 R3 (read only)
+on:
+  push:
+    branches: [candidate/mini1c-constructor-browser-phase3-r3]
+permissions:
+  contents: read
+concurrency:
+  group: mini1c-constructor-browser-phase3-r3
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/candidate/mini1c-constructor-browser-phase3-r3' &&
+      github.event_name == 'push' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, full-django]
+    steps:
+      - name: Checkout exact candidate without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact reviewed Phase3 source and rehearsal files
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+          BASE_TREE: 0a1b0be1201a671eee619f0cd05615932fd3d0a9
+          PHASE3_TREE_LIST_SHA: 8eec31f98b594ac73e2627a2692efab4f01f77351ab0dcaf20aea49fb84ab2ac
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]
+          [[ "$(git rev-parse "$BASE_SHA^{tree}")" == "$BASE_TREE" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          for f in .github/workflows/mini1c-constructor-browser-phase3-r3.yml scripts/test_constructor_full_fixture.py scripts/test_constructor_full_browser.cjs scripts/test_constructor_full_runner.py; do
+            [[ "$(git diff --name-status "$BASE_SHA" HEAD -- "$f")" == $'A\t'"$f" ]]
+            [[ "$(git ls-tree HEAD -- "$f" | cut -d' ' -f1)" == 100644 ]]
+          done
+          python3 - <<'PY'
+          import hashlib,os,subprocess
+          from pathlib import Path
+          pins={
+              'scripts/test_constructor_full_fixture.py':'41acefef60c1ffbe4a6586caec3db63093a20b051cc0f24dcee5a05982b81520',
+              'scripts/test_constructor_full_browser.cjs':'28f427c071d8a568d19b71e9d5312ca434c1d4662050e47ccde4bb0ff983358a',
+              'scripts/test_constructor_full_runner.py':'2fc4fc6771ba1b42630f47680b1604bc0b27fb784b14fb6607568fc5c77fd229',
+          }
+          for name,digest in pins.items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest
+          skip={x.encode() for x in pins}|{b'.github/workflows/mini1c-constructor-browser-phase3-r3.yml'}
+          raw=subprocess.check_output(['git','ls-tree','-r','HEAD'])
+          lines=[line for line in raw.splitlines(keepends=True) if line.split(b'\t',1)[1].rstrip(b'\n') not in skip]
+          assert hashlib.sha256(b''.join(lines)).hexdigest()==os.environ['PHASE3_TREE_LIST_SHA']
+          PY
+          printf 'CONSTRUCTOR_EXACT_CANDIDATE_OK %s %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+      - name: Install pinned synthetic browser-test prerequisites
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mini1c-ci"
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          python -m pip install -r requirements.txt
+          if [[ "$ENGINE" == full-django ]]; then
+            if ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends poppler-utils
+            fi
+            command -v pdftotext
+            exit 0
+          fi
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.58.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+          command -v openssl
+
+      - name: Run full file-backed synthetic Django suite
+        if: matrix.engine == 'full-django'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export MINI_SECRET_KEY=synthetic-key-for-layout-test-long-0123456789-abcdefghijk MINI_HOST=testserver MINI_PRODUCTION=0 MINI_WORKSPACES_ENABLED=0
+          export MINI_DB="$RUNNER_TEMP/base.sqlite3" MINI_TEST_DB="$RUNNER_TEMP/test-layout.sqlite3"
+          export MINI_LAYOUT_PROOF_DIR="$RUNNER_TEMP/layout-proof"
+          mkdir -p "$MINI_LAYOUT_PROOF_DIR"
+          node scripts/test_print_layout_client.cjs
+          python manage.py makemigrations --check --dry-run
+          python manage.py test ledger --noinput -v 1
+          for name in invoice-1-rows-custom invoice-100-rows-custom act-custom-copy upd2-custom-copy; do test -s "$MINI_LAYOUT_PROOF_DIR/$name.pdf"; done
+          echo CONSTRUCTOR_FULL_FILE_BACKED_OK
+      - name: Run actual synthetic HTTPS browser and verify evidence
+        if: matrix.engine != 'full-django'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          proof="$RUNNER_TEMP/layout-proof"
+          python scripts/test_constructor_full_runner.py --browser "$ENGINE" --proof "$proof" | tee "$RUNNER_TEMP/constructor-browser.log"
+          grep -Fxq CONSTRUCTOR_FULL_FIXTURE_HTTPS_OK "$RUNNER_TEMP/constructor-browser.log"
+          grep -Fxq "CONSTRUCTOR_FULL_BROWSER_OK $ENGINE" "$RUNNER_TEMP/constructor-browser.log"
+          grep -Fxq CONSTRUCTOR_FULL_BROWSER_DB_OK "$RUNNER_TEMP/constructor-browser.log"
+          for width in 390 720 1440; do test -s "$proof/layout-$width.png"; done
+          test -s "$proof/layout-sample.pdf"
+          test -s "$proof/invoice-browser.pdf"
+          echo "CONSTRUCTOR_BROWSER_SYNTHETIC_PROOF_OK $ENGINE"
+      - name: Retain synthetic screenshots and PDF proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: constructor-synthetic-${{ matrix.engine }}
+          path: |
+            ${{ runner.temp }}/layout-proof/*.png
+            ${{ runner.temp }}/layout-proof/*.pdf
+          if-no-files-found: warn
+          retention-days: 7

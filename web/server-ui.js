@@ -694,6 +694,8 @@ async function sendPending(){
    if(snapshot&&org?.id===p.orgId&&user?.actor===p.actor&&org.revision===result.revision){
     if(!snapshot.receipt){snapshot.receipt=result;presentReceipt(snapshot)}
    }else if(!snapshot?.receipt)alert("Счёт выставлен. Проверьте обновлённый список.")
+  }else if(p.path.endsWith("/print-layouts")&&result?.form===p.body.form&&result.issuance_enabled===true&&snapshot&&org?.id===p.orgId&&user?.actor===p.actor&&org.role==="owner"&&snapshot.revision===result.revision){
+   settingsMode="child";await printLayoutScreen(p.body.form);alert("Макет сохранён")
   }else alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")
  }catch{if(p.issuing){tab="home";page=1}app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
 }
@@ -887,6 +889,7 @@ function settingsHomeVerified(){
  if(!org)return;
  settingsMode="root";settingsOrigin=null;
  const own=[settingsRow("Реквизиты организации","Название, ИНН, банковские данные","bank",settingsChild(()=>goto("profile"))),
+  org.role==="owner"&&orgDemo===false?settingsRow("Печатные формы","Размер и расположение печати и подписи","stamp",settingsChild(()=>run(()=>printLayoutScreen()))):null,
   canManageWorkspace(workspaceId)?settingsRow("Сотрудники и доступ","Роли и приглашения","people",settingsWorkspaceAction(()=>workspaceMembers(workspaceId))):null,
   workspacesEnabled()?settingsRow("Организации и аккаунт","Создать организацию, сменить аккаунт","plus",settingsChild(settingsOrgVerified)):null];
  const personal=[apKey(user?.actor)?settingsRow("Оформление","Тема, цвет, фон и размер текста","palette",settingsChild(apOpen)):null,
@@ -1127,6 +1130,73 @@ async function preparePrintImage(file){
   }
   throw Error("Слишком сложное изображение. Уменьшите файл до 80 КБ.")
  }finally{image.close()}
+}
+async function printLayoutScreen(initial="invoice"){
+ if(org?.role!=="owner"||orgDemo!==false||!snapshot)return;
+ const scope={actor:user.actor,id:org.id,revision:snapshot.revision,appearance:user.appearance_scope};
+ const same=()=>user?.actor===scope.actor&&user?.appearance_scope===scope.appearance&&org?.id===scope.id&&org.role==="owner"&&snapshot?.revision===scope.revision&&org.revision===scope.revision&&!document.hidden;
+ if(!await session()||!same())throw new ApiError(409,"revision_conflict");
+ const state=await api(base()+"print-layouts","GET",null,null,scope.actor);
+ if(!same()||state.revision!==scope.revision||state.issuance_enabled!==true)throw new ApiError(409,"revision_conflict");
+ const names={invoice:"Счёт","act-copy":"Акт","upd2-copy":"УПД"};
+ const keys=["x","y","w","h"], labels={x:"X, мм",y:"Y, мм",w:"Ширина, мм",h:"Высота, мм"};
+ const elementNames={stamp:"Печать",signature:"Подпись"};
+ let chosen=initial in names?initial:"invoice",kind="stamp",zoom=100,data=null,changed=false;
+ const host=el("section",{class:"layout-designer"}), paperArea=el("div",{class:"layout-paper-area"}), tools=el("section",{class:"panel layout-tools"}), error=el("p",{class:"layout-validation",role:"status","aria-live":"polite"});
+ const selector=choice("form",Object.entries(names),chosen);
+ const chooseKind=el("div",{class:"layout-elements"}), fields=el("div",{class:"layout-fields"}), zoomLabel=el("span",{},"100%");
+ const label=el("p",{class:"layout-note"},"Настройки формы действуют только для явно выбранных новых изображений при подготовке документа. Ранее оформленные документы не изменяются. Образцы графические, не электронные подписи.");
+ const paper=el("div",{class:"layout-paper","aria-label":"Синтетический лист A4"}), sampleHeader=el("div",{class:"layout-paper-header"}), graphicRegion=el("div",{class:"layout-region"}), boxes={};
+ paper.append(sampleHeader,graphicRegion,el("div",{class:"layout-paper-footer"},"Графические образцы · не электронные подписи"));
+ paperArea.append(paper);
+ const validData=(value)=>{
+  const region=state.forms[chosen].region,[rx,ry,rw,rh]=region;
+  for(const name of ["stamp","signature"]){const {x,y,w,h}=value[name];if(![x,y,w,h].every(Number.isSafeInteger)||w<50||h<50||x<rx||y<ry||x+w>rx+rw||y+h>ry+rh)return false}
+  const a=value.stamp,b=value.signature;return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;
+ };
+ const drawRect=(n,r)=>{const [w,h]=state.forms[chosen].page;n.style.left=100*r.x/w+"%";n.style.top=100*r.y/h+"%";n.style.width=100*r.w/w+"%";n.style.height=100*r.h/h+"%";};
+ function draw(){
+  const cfg=state.forms[chosen],[pw,ph]=cfg.page,[x,y,w,h]=cfg.region;
+  paper.style.aspectRatio=pw+"/"+ph;paper.style.width=zoom+"%";
+  sampleHeader.replaceChildren(el("b",{},names[chosen]+" · образец расположения"),el("span",{},"ОБРАЗЕЦ · НЕ ДЛЯ ОПЛАТЫ · НЕ ПОДПИСАН"),el("small",{},"Отдельный графический лист"));
+  drawRect(graphicRegion,{x,y,w,h});
+  const ok=validData(data);
+  for(const name of Object.keys(boxes)){if(ok)drawRect(boxes[name],data[name]);boxes[name].classList.toggle("selected",name===kind)}
+  error.textContent=ok?"":"Изображения должны быть внутри выделенной области и не пересекаться.";
+  save.disabled=!ok;preview.disabled=!ok;zoomLabel.textContent=zoom+"%";
+ }
+ function editFields(){
+  fields.replaceChildren(...keys.map(k=>{
+   const n=el("input",{type:"number",inputmode:"decimal",min:0,max:300,step:.1,value:(data[kind][k]/10).toFixed(1),required:true,"aria-label":elementNames[kind]+" "+labels[k]});
+   n.addEventListener("input",()=>{const v=n.value.trim();data[kind][k]=/^\d+(?:\.\d)?$/.test(v)&&v.length<7?Math.round(Number(v)*10):NaN;changed=true;draw()});
+   return field(labels[k],n);
+  }));
+  chooseKind.replaceChildren(...Object.entries(elementNames).map(([k,v])=>el("button",{type:"button",class:"btn "+(kind===k?"primary":"soft"),"aria-pressed":kind===k,click:()=>{kind=k;editFields();draw()}},v)));
+ }
+ function selectForm(value){
+  chosen=value;selector.value=value;data=JSON.parse(JSON.stringify(state.forms[value].payload));changed=false;kind="stamp";editFields();draw();
+ }
+ for(const name of Object.keys(elementNames)){
+  const mark=el("div",{class:"layout-mark layout-mark-"+name,role:"button",tabindex:0,"aria-label":"Переместить "+elementNames[name]},el("span",{},elementNames[name]),el("i",{class:"layout-handle","aria-hidden":"true"}));
+  boxes[name]=mark;paper.append(mark);
+  mark.addEventListener("keydown",ev=>{if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(ev.key))return;ev.preventDefault();const delta={ArrowUp:[0,-10],ArrowDown:[0,10],ArrowLeft:[-10,0],ArrowRight:[10,0]}[ev.key];kind=name;const next={...data[name],x:data[name].x+delta[0],y:data[name].y+delta[1]},value={...data,[name]:next};if(validData(value)){data=value;changed=true;editFields();draw()}});
+  mark.addEventListener("pointerdown",ev=>{
+   if(ev.button!==0||busy||!same())return;ev.preventDefault();kind=name;editFields();draw();
+   const resize=ev.target.classList.contains("layout-handle"),start={...data[name]},rect=paper.getBoundingClientRect(),[pw,ph]=state.forms[chosen].page,x0=ev.clientX,y0=ev.clientY,id=ev.pointerId;
+   mark.setPointerCapture(id);
+   const move=e=>{if(e.pointerId!==id||!same())return;const dx=Math.round((e.clientX-x0)*pw/rect.width),dy=Math.round((e.clientY-y0)*ph/rect.height);
+    const next=resize?{...start,w:start.w+dx,h:start.h+dy}:{...start,x:start.x+dx,y:start.y+dy};const value={...data,[name]:next};if(validData(value)){data=value;changed=true;editFields();draw()}};
+   const end=e=>{if(e.pointerId!==id)return;mark.removeEventListener("pointermove",move);mark.removeEventListener("pointerup",end);mark.removeEventListener("pointercancel",end)};
+   mark.addEventListener("pointermove",move);mark.addEventListener("pointerup",end);mark.addEventListener("pointercancel",end)
+  });
+ }
+ selector.addEventListener("change",()=>{if(changed&&!window.confirm("Потерять несохранённый макет?")){selector.value=chosen;return}selectForm(selector.value)});
+ const save=button("Сохранить макет",()=>run(async()=>{if(!same()||!validData(data))throw Error("Проверьте макет и обновите данные");await write("print-layouts",{form:chosen,payload:data},scope.revision)}),true);
+ const preview=button("PDF-предпросмотр",()=>run(async()=>{if(!same()||!validData(data))throw Error("Проверьте макет");const q=new URLSearchParams({form:chosen,payload:JSON.stringify(data)});await downloadPDF("print-layouts/preview?"+q,scope.revision,"layout-sample.pdf")}));
+ tools.append(el("h2",{},"Элементы"),chooseKind,fields,error,row(button("Сбросить",()=>{data=JSON.parse(JSON.stringify(state.forms[chosen].default));changed=true;editFields();draw()}),save),preview);
+ const zoomBar=row(button("−",()=>{zoom=Math.max(50,zoom-25);draw()}),zoomLabel,button("+",()=>{zoom=Math.min(175,zoom+25);draw()}));
+ host.append(label,field("Форма",selector),el("div",{class:"layout-columns"},el("section",{class:"panel layout-preview"},zoomBar,paperArea),tools));
+ open("Печатные формы",host,"Конструктор размера и расположения",null,false);activeDirty=()=>changed;selectForm(chosen)
 }
 function printImagesPanel(d,profileDirty){
  const section=el("details",{class:"print-images-panel"},el("summary",{},"Печать и подпись"),text("Изображения для печатного счёта, не электронная подпись. PNG/JPEG до 8 МБ, крупные изображения уменьшаются. Новые изображения не изменяют уже выставленные счета."));
@@ -1587,6 +1657,24 @@ function invoicePrintCheckbox(current,saved){
  control.addEventListener("change",()=>sync(selection.toggle()));
  return {element:el("div",{class:"invoice-print-choice"},el("label",{class:"invoice-print-check"},control,el("span",{},"Печать и подпись")),hint),selection}
 }
+// Opt-in graphics are never applied silently. Actual server geometry is
+// checked without reserving any persistent number; only explicit confirmation
+// can pass the version/digest/page-mode selection to the issue mutation.
+async function confirmLayoutForIssue(scope,form,assets,documentData,current){
+ if(!Object.keys(assets||{}).length)return {};
+ if(!current(scope))throw new ApiError(409,"revision_conflict");
+ const state=await api("orgs/"+scope.id+"/print-layouts/available","GET",null,null,scope.actor);
+ if(!current(scope)||state.revision!==scope.revision)throw new ApiError(409,"revision_conflict");
+ const layout=state.active_layouts?.[form];if(!layout)return {};
+ const plan=await api("orgs/"+scope.id+"/print-layouts/document-preflight","POST",{form,layout,expected_revision:scope.revision,...documentData},null,scope.actor);
+ if(!current(scope)||plan.revision!==scope.revision||plan.layout!==layout||typeof plan.extra_page!=="boolean"||typeof plan.token!=="string")throw new ApiError(409,"revision_conflict");
+ const pages=plan.pages_by_payment_state?plan.pages_by_payment_state[0]:plan.pages;
+ if(!Number.isSafeInteger(pages)||pages<1)throw Error("Некорректный результат проверки печати");
+ const count=pages+(plan.extra_page?1:0);
+ if(!window.confirm("Применить сохранённый макет печати и подписи? Листов: "+count+". "+(plan.extra_page?"Для изображений нужен отдельный графический лист. ":"")+"Это графические изображения, не электронная подпись. Отмена не создаёт документ."))return null;
+ if(!await session()||!current(scope))throw new ApiError(409,"revision_conflict");
+ return {print_layout:{layout,token:plan.token,extra_page:plan.extra_page}};
+}
 async function invoiceForm(draft,copy=null){
  if(!canWrite())throw Error("У вас нет права редактировать документы");
  if(orgProfileReady!==true)throw Error("Сначала настройте реквизиты организации");
@@ -1712,12 +1800,14 @@ async function invoiceForm(draft,copy=null){
   printChoice?.element||null,
   expandable([icon("comment"),"Комментарий"],noteSummary,
     el("textarea",{name:"note","aria-label":"Комментарий",rows:"3",maxlength:"500"},d.note||""),!!d.note,"jr-note"));
- function submitInvoice(f,issue){
+ async function submitInvoice(f,issue){
   if(!validScope()||!editor.isConnected)throw new ApiError(409,"revision_conflict");
   if(draft&&!dirty){
    if(!issue){alert("Изменений нет. Можно выставить сохранённый черновик.");return}
    if(!chosen||chosen.archived||buyerSelect.value!==d.party)throw Error("Выберите действующего контрагента");
-   return write("drafts/issue",{draft:draft.id})
+   const plan=await confirmLayoutForIssue(originalScope,"invoice",d.print_assets,{invoice:d,draft:draft.id},()=>validScope()&&editor.isConnected&&!document.hidden&&org.revision===originalScope.revision);
+   if(plan===null)return;
+   return write("drafts/issue",{draft:draft.id,...plan})
   }
   if(!lines.children.length)throw Error("Добавьте хотя бы одну позицию");
   const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2),...(f.get("kind"+n)?{kind:f.get("kind"+n),code:f.get("code"+n)||""}:{}),...(f.get("catalog_id"+n)?{catalog_id:f.get("catalog_id"+n)}:{})}})};
@@ -1729,7 +1819,9 @@ async function invoiceForm(draft,copy=null){
    payload.confirm_historical_vat_change=true;
   }
   if(!issue)return write("drafts",payload);
-  return draft?write("drafts/issue",payload):write("invoices",inv)
+  const plan=await confirmLayoutForIssue(originalScope,"invoice",inv.print_assets,{invoice:inv,draft:draft?.id||null},()=>validScope()&&editor.isConnected&&!document.hidden&&org.revision===originalScope.revision);
+  if(plan===null)return;
+  return draft?write("drafts/issue",{...payload,...plan}):write("invoices",{...inv,...plan})
  }
  // Capture values before run() disables the fields. Enter in a text box must
  // never publish or save an invoice by accident.
