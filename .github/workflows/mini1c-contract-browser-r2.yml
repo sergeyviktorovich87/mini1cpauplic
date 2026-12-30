@@ -1,0 +1,100 @@
+name: Mini1C contract browser candidate (read only)
+on:
+  push:
+    branches: [candidate/mini1c-contract-browser-r2]
+permissions:
+  contents: read
+concurrency:
+  group: mini1c-contract-browser-r2
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/candidate/mini1c-contract-browser-r2' &&
+      github.event_name == 'push' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - name: Checkout exact candidate without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact reviewed R2 source and rehearsal files
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+          BASE_TREE: 0a1b0be1201a671eee619f0cd05615932fd3d0a9
+          R2_TREE_LIST_SHA: dfb02909418c6f247e7e77e90f766e607e3c0d3d8f1e1afa8b36585b7c2642ac
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]
+          [[ "$(git rev-parse "$BASE_SHA^{tree}")" == "$BASE_TREE" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          for f in .github/workflows/mini1c-contract-browser-r2.yml scripts/test_contract_full_fixture.py scripts/test_contract_full_browser.cjs scripts/test_contract_full_browser_runner.py; do
+            [[ "$(git diff --name-status "$BASE_SHA" HEAD -- "$f")" == $'A\t'"$f" ]]
+            [[ "$(git ls-tree HEAD -- "$f" | cut -d' ' -f1)" == 100644 ]]
+          done
+          python3 - <<'PY'
+          import hashlib,os,subprocess
+          from pathlib import Path
+          pins={
+              'scripts/test_contract_full_fixture.py':'0a8f81411e0c9800093e8d898c2ec39f8977b8d67ef833ca55c1e188ab4c8ce9',
+              'scripts/test_contract_full_browser.cjs':'b88271c2dc7751ea0480371fbce3cf8b1f587f4e6bc7b7ce464c0ad7bea427be',
+              'scripts/test_contract_full_browser_runner.py':'9ff5fc7f6964e45eb199b3b5e707972ce8b6cc68126304161e19ef9635b2601d',
+          }
+          for name,digest in pins.items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest
+          skip={x.encode() for x in pins}|{b'.github/workflows/mini1c-contract-browser-r2.yml'}
+          raw=subprocess.check_output(['git','ls-tree','-r','HEAD'])
+          lines=[line for line in raw.splitlines(keepends=True) if line.split(b'\t',1)[1].rstrip(b'\n') not in skip]
+          assert hashlib.sha256(b''.join(lines)).hexdigest()==os.environ['R2_TREE_LIST_SHA']
+          PY
+          printf 'CONTRACT_BROWSER_EXACT_CANDIDATE_OK %s %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+      - name: Install pinned synthetic browser-test prerequisites
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mini1c-ci"
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          python -m pip install -r requirements.txt
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.58.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+          command -v openssl
+      - name: Run actual synthetic HTTPS PWA browser and verify evidence
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          unset MINI_BROWSER_PATH
+          node scripts/test_contracts_client.cjs
+          proof="$RUNNER_TEMP/contract-browser-proof"
+          python scripts/test_contract_full_browser_runner.py --browser "$ENGINE" --proof "$proof" | tee "$RUNNER_TEMP/contract-browser.log"
+          grep -Fxq CONTRACT_FULL_FIXTURE_HTTPS_OK "$RUNNER_TEMP/contract-browser.log"
+          grep -Fxq "CONTRACT_FULL_BROWSER_OK $ENGINE" "$RUNNER_TEMP/contract-browser.log"
+          grep -Fxq CONTRACT_FULL_BROWSER_DB_OK "$RUNNER_TEMP/contract-browser.log"
+          for label in directory picker; do
+            for width in 320 390 720 1440; do
+              test -s "$proof/$label-$width.png"
+            done
+          done
+          printf 'CONTRACT_BROWSER_SYNTHETIC_PROOF_OK %s\n' "$ENGINE"
+      - name: Retain synthetic screenshots only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: contract-browser-synthetic-${{ matrix.engine }}
+          path: ${{ runner.temp }}/contract-browser-proof/*.png
+          if-no-files-found: error
+          retention-days: 7
