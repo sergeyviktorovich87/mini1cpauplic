@@ -1,0 +1,122 @@
+name: Mini1C import CSV XLSX XLS synthetic rehearsal (read only)
+on:
+  push:
+    branches: [candidate/mini1c-import-combined-rehearsal]
+permissions:
+  contents: read
+concurrency:
+  group: mini1c-import-combined-rehearsal
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/candidate/mini1c-import-combined-rehearsal' &&
+      github.event_name == 'push' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, full-django]
+    steps:
+      - name: Checkout exact candidate without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact reviewed combined import source and harness
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+          BASE_TREE: 0a1b0be1201a671eee619f0cd05615932fd3d0a9
+          IMPORT_TREE_LIST_SHA: 6f13bab464d1913e9c74409d8599170a562c5c3a5b1d2f123188f8b6719610d2
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]
+          [[ "$(git rev-parse "$BASE_SHA^{tree}")" == "$BASE_TREE" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          for f in .github/workflows/mini1c-import-combined-rehearsal.yml scripts/test_directory_import_browser.cjs scripts/test_directory_import_fixture.py scripts/test_directory_import_runner.py; do
+            [[ "$(git diff --name-status "$BASE_SHA" HEAD -- "$f")" == $'A\t'"$f" ]]
+            [[ "$(git ls-tree HEAD -- "$f" | cut -d' ' -f1)" == 100644 ]]
+          done
+          python3 - <<'PY'
+          import os,hashlib,subprocess
+          from pathlib import Path
+          pins={
+              'scripts/test_directory_import_browser.cjs':'5cf68789d1350c27469c5f6a31b3db3add97a02b31ef2e9102166f246e44d8e2',
+              'scripts/test_directory_import_fixture.py':'5d275b27e704b13fc405af02b9d34fa7581b648310056c1a64b6c6ac4f180b06',
+              'scripts/test_directory_import_runner.py':'dfe1aa58f6c41022571ae377c2c4669f75a4b9afb0d36a50df678c0016fd4d80',
+          }
+          for name,digest in pins.items():assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest
+          skip={x.encode() for x in pins}|{b'.github/workflows/mini1c-import-combined-rehearsal.yml'}
+          raw=subprocess.check_output(['git','ls-tree','-r','HEAD'])
+          lines=[line for line in raw.splitlines(keepends=True) if line.split(b'\t',1)[1].rstrip(b'\n') not in skip]
+          assert hashlib.sha256(b''.join(lines)).hexdigest()==os.environ['IMPORT_TREE_LIST_SHA']
+          PY
+          printf 'IMPORT_EXACT_CANDIDATE_OK %s %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+      - name: Install pinned synthetic test prerequisites
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mini1c-ci"
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          python -m pip install -r requirements.txt
+          if [[ "$ENGINE" == full-django ]]; then
+            if ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends poppler-utils
+            fi
+            command -v pdftotext
+          else
+            npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.58.2
+            "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+            command -v openssl
+          fi
+      - name: Run full file-backed synthetic tests and all Node guards
+        if: matrix.engine == 'full-django'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export MINI_SECRET_KEY=synthetic-key-for-layout-test-long-0123456789-abcdefghijk MINI_HOST=testserver MINI_PRODUCTION=0 MINI_WORKSPACES_ENABLED=0
+          export MINI_DB="$RUNNER_TEMP/base.sqlite3" MINI_TEST_DB="$RUNNER_TEMP/test-import.sqlite3"
+          proof="$RUNNER_TEMP/import-proof"; mkdir -p "$proof"
+          for f in scripts/test_*_client.cjs; do echo "=== $f"; node "$f"; done | tee "$proof/node.log"
+          grep -q '^DIRECTORY_IMPORT_CLIENT_OK ' "$proof/node.log"
+          python manage.py makemigrations --check --dry-run
+          python manage.py test ledger --noinput -v 1 2>&1 | tee "$proof/django.log"
+          grep -Eq '^Ran 275 tests in ' "$proof/django.log"
+          grep -Fxq OK "$proof/django.log"
+          echo DIRECTORY_IMPORT_FULL_FILE_BACKED_OK
+      - name: Run actual synthetic HTTPS browser import and verify database
+        if: matrix.engine != 'full-django'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          unset MINI_BROWSER_PATH
+          proof="$RUNNER_TEMP/import-proof"; mkdir -p "$proof"
+          python scripts/test_directory_import_runner.py --browser "$ENGINE" --proof "$proof" | tee "$proof/browser.log"
+          grep -Fxq DIRECTORY_IMPORT_FIXTURE_HTTPS_OK "$proof/browser.log"
+          grep -Fxq "DIRECTORY_IMPORT_BROWSER_OK $ENGINE" "$proof/browser.log"
+          grep -Fxq DIRECTORY_IMPORT_BROWSER_DB_OK "$proof/browser.log"
+          for view in catalog-import-screen catalog-import-pending; do for theme in light dark; do for size in 100 125; do for width in 320 390 720 1440; do
+            test -s "$proof/$view-$theme-$size-$width-$ENGINE.png"
+          done; done; done; done
+          echo "DIRECTORY_IMPORT_SYNTHETIC_PROOF_OK $ENGINE"
+      - name: Retain synthetic screenshots and test verification logs only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: directory-import-synthetic-${{ matrix.engine }}
+          path: |
+            ${{ runner.temp }}/import-proof/*.png
+            ${{ runner.temp }}/import-proof/*.log
+          if-no-files-found: warn
+          retention-days: 7

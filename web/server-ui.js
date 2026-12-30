@@ -632,9 +632,17 @@ async function load(){
   if(requested.tab==="invoices")params.set("status",requested.status);
   if(requested.tab==="realizations")params.set("kind",requested.status);
   const scope="orgs/"+requested.id+"/";
-  p=await api(scope+(requested.tab==="home"?"summary":requested.tab)+"?"+params,"GET",null,null,requested.actor);
+  const readingPending=requested.tab==="catalog"&&["pending","pending-archived"].includes(requested.status);
+  if(readingPending)params.set("state",requested.status==="pending"?"pending":"archived");
+  p=await api(scope+(readingPending?"catalog-import-pending":requested.tab==="home"?"summary":requested.tab)+"?"+params,"GET",null,null,requested.actor);
   if(!same()){shellKey="";chooseOrg();return}
   if(!Number.isSafeInteger(p.revision))throw Error("Некорректная версия данных");
+  if(requested.tab==="catalog"&&!readingPending){
+   try{const q=await api(scope+"catalog-import-pending?state=pending&page=1","GET",null,null,requested.actor);
+    if(!same()){shellKey="";chooseOrg();return}
+    if(q.revision===p.revision&&Number.isSafeInteger(q.pending_count)&&q.pending_count>=0)p={...p,catalogPendingCount:q.pending_count};
+   }catch(e){if(!same()){shellKey="";chooseOrg();return}if([401,403,404].includes(e.status))throw e}
+  }
   if(requested.tab!=="profile"&&(typeof p.demo!=="boolean"||typeof p.profile_ready!=="boolean")&&(orgDemo===null||orgProfileReady===null)){
    profile=await api(scope+"profile","GET",null,null,requested.actor);
    if(!same()){shellKey="";chooseOrg();return}
@@ -654,6 +662,7 @@ async function write(path,body,revision=snapshot?.revision){
  const issuing=path==="invoices"||path==="drafts/issue";
  const retry=issuing&&readIssueKey();
  pending={path:base()+path,key:retry||crypto.randomUUID(),body:{...body,expected_revision:revision},actor:user.actor,issuing,orgId:org.id};
+ if(["catalog-import-pending","catalog-import-pending/archive"].includes(path))pending.catalogSource=directoryScope();
  if(issuing)saveIssueKey(pending.key);
  await sendPending()
 }
@@ -661,13 +670,18 @@ async function sendPending(){
  const p=pending;if(!p)return;
  let result;
  try{
-  result=await api(p.path,"POST",p.body,p.key,p.actor);
+  result=await (p.importUpload?sendImportRawPending(p):p.catalogSource?sendCatalogSourcePending(p):api(p.path,"POST",p.body,p.key,p.actor));
   if(p.issuing&&(!result||result.status!=="issued"||typeof result.id!=="string"||!Number.isSafeInteger(result.revision)))throw new ApiError(200,"invalid_response")
  }
  catch(e){
   if(e.status===401){clear();login();alert("Сессия завершена. Проверьте результат операции после входа.");return}
   if(e.status>=400&&e.status<500&&e.status!==408&&e.code!=="invalid_response"){
    pending=null;
+   const directoryOperation=p.importUpload?.scope||p.catalogSource;
+   if(directoryOperation&&[403,404].includes(e.status)){
+    try{if(await session())directoryScopeLost(directoryOperation,null,!!p.importUpload)}catch{app.hidden=true;apHide();recoveryGate()}
+   }
+   p.importUpload?.reject?.();
    if(p.issuing&&e.code!=="idempotency_conflict"&&e.status!==403)forgetIssue(p.key);
    if(p.uncertain||p.issuing&&e.code==="idempotency_conflict"){if(p.issuing){tab="home";page=1}snapshot=null;app.replaceChildren(panel(text("Не удалось подтвердить предыдущую операцию. Проверьте историю перед повторным внесением."),button("Обновить список",()=>run(load))));return}
    // Known rejection: no commit. Keep the form and its original revision for a safe retry.
@@ -677,7 +691,8 @@ async function sendPending(){
   p.uncertain=true;renderPending();return
  }
  pending=null;resetEditor();
- if(p.path.endsWith("/drafts")){tab="drafts";page=1;month=p.body.invoice.date.slice(0,7);query="";statusFilter="all"}
+ if(p.importUpload){tab="catalog";statusFilter="pending";page=1;query="";settingsMode=null;settingsOrigin=null}
+ else if(p.path.endsWith("/drafts")){tab="drafts";page=1;month=p.body.invoice.date.slice(0,7);query="";statusFilter="all"}
  else if(p.path.endsWith("/drafts/discard")){tab="drafts";page=1}
  else if(p.issuing){
   page=1;query="";statusFilter="all";
@@ -694,7 +709,7 @@ async function sendPending(){
    if(snapshot&&org?.id===p.orgId&&user?.actor===p.actor&&org.revision===result.revision){
     if(!snapshot.receipt){snapshot.receipt=result;presentReceipt(snapshot)}
    }else if(!snapshot?.receipt)alert("Счёт выставлен. Проверьте обновлённый список.")
-  }else alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")
+  }else if(p.importUpload){if(user?.actor===p.actor&&org?.id===p.orgId)alert("Импортировано "+result.created+" позиций. Заполните тип и цену.")}else alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")
  }catch{if(p.issuing){tab="home";page=1}app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
 }
 function renderPending(){app.replaceChildren(panel(el("h2",{},"Результат операции неизвестен"),text("Ответ сервера потерян. Не создавайте новую операцию. Повтор проверки отправит тот же запрос без дублирования."),button("Повторить тот же запрос",()=>run(sendPending),true),text("Если закрыть приложение, сначала проверьте список операций после нового входа.")))}
@@ -887,6 +902,7 @@ function settingsHomeVerified(){
  if(!org)return;
  settingsMode="root";settingsOrigin=null;
  const own=[settingsRow("Реквизиты организации","Название, ИНН, банковские данные","bank",settingsChild(()=>goto("profile"))),
+  directoryImportAllowed()?settingsRow("Импорт номенклатуры","Из 1С · XLS / XLSX / CSV","box",settingsChild(directoryImportScreen)):null,
   canManageWorkspace(workspaceId)?settingsRow("Сотрудники и доступ","Роли и приглашения","people",settingsWorkspaceAction(()=>workspaceMembers(workspaceId))):null,
   workspacesEnabled()?settingsRow("Организации и аккаунт","Создать организацию, сменить аккаунт","plus",settingsChild(settingsOrgVerified)):null];
  const personal=[apKey(user?.actor)?settingsRow("Оформление","Тема, цвет, фон и размер текста","palette",settingsChild(apOpen)):null,
@@ -1050,10 +1066,11 @@ function render(){
  resetEditor();const content=ensureShell(),data=snapshot;syncShell();
  if(tab==="realizations"){renderRealizations(content,data);return}
  if(tab==="home"){renderJournal(content,data);return}
- const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():tab==="statement-documents"?newStatementAction():canWrite()&&tab!=="profile"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
+ const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():tab==="statement-documents"?newStatementAction():canWrite()&&tab!=="profile"&&!catalogPendingMode()?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
  content.replaceChildren(header(head,["invoices","drafts"].includes(tab)?documentCount(data.count)+" · "+monthLabel(month):"",action));
  if(tab==="profile"){settingsMode="child";subView=true;syncShell();const pp=profilePanel(data);content.replaceChildren(header(head,"",linkButton("К настройкам",backToList,"back")),pp);let changed=false;for(const f of pp.querySelectorAll("form,.print-images-panel")){f.addEventListener("input",()=>{changed=true});f.addEventListener("change",()=>{changed=true})}activeDirty=()=>changed;return}
  if(["invoices","drafts"].includes(tab)){content.append(...[readinessWarning(),invoiceToolbar(),invoiceRows(data),renderPager(data)].filter(Boolean));return}
+ if(tab==="catalog"){content.append(catalogImportToolbar(data));if(catalogPendingMode()){content.append(renderCatalogPending(data),renderPager(data));return}}
  const list=panel();
  if(tab==="buyers"&&canWrite())content.append(el("p",{class:"mini-count inn-list-hint"},"Добавьте контрагента или откройте его карточку, чтобы найти реквизиты по ИНН."));
  if(!data.rows.length)list.append(el("div",{class:"mini-empty"},icon("doc"),el("b",{},"Пока нет записей")));
@@ -1301,6 +1318,196 @@ async function buyerForm(r){
   }
  }
  await checkCapability();
+}
+
+// 1C source import. File bytes and signed preview stay in this screen's memory;
+// neither a file selection nor a local header suggestion performs an upload.
+function directoryImportAllowed(){return !!user?.actor&&!!org&&org.role==="owner"&&(!workspacesEnabled()||canManageWorkspace(org.workspace_id))}
+const directoryScope=()=>({actor:user?.actor,appearance:user?.appearance_scope,id:org?.id,role:org?.role,workspace:org?.workspace_id});
+function directoryIdentityCurrent(s){return !!s?.actor&&user?.actor===s.actor&&user?.appearance_scope===s.appearance&&org?.id===s.id&&org?.role===s.role&&org?.workspace_id===s.workspace}
+function directoryVisible(){return !document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate}
+function directoryScopeCurrent(s,node=null){return directoryIdentityCurrent(s)&&(!node||(node.isConnected&&app.contains(node)))&&directoryVisible()}
+function directoryScopeLost(s,node=null,owner=false){
+ // Session refresh may replace identity/privileges. Never leave that person's
+ // old upload/form visible merely because the caller aborted an async result.
+ if(user&&(!node||(node.isConnected&&app.contains(node)))&&(!directoryIdentityCurrent(s)||(owner&&!directoryImportAllowed()))){snapshot=null;resetEditor();chooseOrg();alert("Доступ к организации изменился.")}
+}
+async function directoryRaw(path,bytes,optionsText,actor,extra={}){
+ const headers={Accept:"application/json","Content-Type":"application/octet-stream","X-CSRFToken":csrf(),"X-Mini-Actor":actor,"X-Mini-Import-Options":optionsText,...extra};
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+ try{
+  const r=await fetch("/api/v1/"+path,{method:"POST",headers,credentials:"same-origin",cache:"no-store",redirect:"error",body:bytes,signal:controller.signal});
+  let data;try{data=await r.json()}catch{throw new ApiError(r.status,"invalid_response")}
+  if(!r.ok)throw new ApiError(r.status,data.error||"request_failed");return data
+ }finally{clearTimeout(timer)}
+}
+async function sendImportRawPending(p){
+ const u=p.importUpload;
+ if(!await session()||pending!==p)throw new ApiError(401,"account_changed");
+ if(!directoryIdentityCurrent(u.scope)||!directoryImportAllowed()){directoryScopeLost(u.scope,null,true);throw new ApiError(403,"forbidden")}
+ // Before the first dispatch, the preview must still be current. An uncertain
+ // replay deliberately omits this client check: the server checks the original
+ // key and payload before checking current revision and returns the receipt.
+ if(!p.uncertain&&org.revision!==u.revision)throw new ApiError(409,"revision_conflict");
+ if(!directoryVisible())throw Error("Откройте приложение для повторной проверки");
+ const result=await directoryRaw(p.path,u.bytes,u.optionsText,p.actor,{"Idempotency-Key":p.key,"X-Mini-Import-Preview":u.token,"X-Mini-Import-Skip-Confirmed":u.skip,"X-Mini-Expected-Revision":String(u.revision),"X-Mini-Import-New-Count":String(u.count)});
+ if(result?.kind!=="catalog_1c_pending"||result.source_key!==u.sourceKey||result.created!==u.count||!Number.isSafeInteger(result.revision)||result.revision!==u.revision+1)throw new ApiError(200,"invalid_response");
+ return result
+}
+async function sendCatalogSourcePending(p){
+ // A retained edit contains user data. Check fresh access before dispatch,
+ // including retries. Only replay's revision check is deliberately omitted.
+ if(!await session()||pending!==p)throw new ApiError(401,"account_changed");
+ if(!directoryIdentityCurrent(p.catalogSource)||!canWrite()){directoryScopeLost(p.catalogSource);throw new ApiError(403,"forbidden")}
+ if(!p.uncertain&&org.revision!==p.body.expected_revision)throw new ApiError(409,"revision_conflict");
+ if(!directoryVisible())throw Error("Откройте приложение для повторной проверки");
+ const result=await api(p.path,"POST",p.body,p.key,p.actor);
+ const archive=p.path.endsWith("/archive"),body=p.body;
+ const base=result&&result.id===body.entry&&Number.isSafeInteger(result.revision)&&result.revision===body.expected_revision+1;
+ const valid=archive?base&&result.archived===body.archived&&result.catalog_item===null:base&&result.archived===false&&(body.complete===true?uuidLike(result.catalog_item):result.catalog_item===null)&&result.details&&Object.keys(result.details).length===5&&["name","unit","code","price","kind"].every(k=>result.details[k]===body.details[k]);
+ if(!valid)throw new ApiError(200,"invalid_response");return result
+}
+const DIRECTORY_SCHEMA=Object.freeze({name:"Наименование",source_uuid:"Уникальный идентификатор номенклатуры",article:"Артикул",unit:"Единица измерения"});
+const DIRECTORY_STATUS=Object.freeze({ready_pending:"Новая позиция",unchanged_skip:"Уже импортирована",existing_conflict:"Данные ID изменились",archived_conflict:"Позиция в архиве",ambiguous_existing:"Возможно совпадение",duplicate_in_file:"Дубликат ID",error:"Ошибка строки"});
+const DIRECTORY_ERROR=Object.freeze({import_1c_header:"Проверьте соответствие четырёх заголовков и номера столбцов.",import_mapping:"Укажите четыре разных столбца.",import_options:"Проверьте настройки файла и источник.",import_file_size:"Размер файла должен быть до 2 МБ.",import_unsupported_format:"Выберите XLS, XLSX или CSV.",import_xls_unsupported:"Формат XLS не соответствует защищённой выгрузке 1С. Сохраните как XLSX или CSV.",revision_conflict:"Данные изменились. Выполните предпросмотр заново.",import_preview_invalid:"Подтверждение устарело. Выполните предпросмотр заново.",import_preview_changed:"Результат изменился. Выполните предпросмотр заново.",import_access_changed:"Доступ изменился. Откройте настройки заново.",import_invalid_format:"Не удалось прочитать файл. Проверьте формат XLS/XLSX/CSV.",import_csv_settings:"Проверьте кодировку и разделитель CSV.",import_row_limit:"До 1000 строк за один импорт.",import_source_key:"Выберите источник 1С.",invalid_source_uuid:"Некорректный ID 1С.",name_required:"Нет наименования.",unit_required:"Нет единицы измерения.",formula_like_text:"Недопустимый формат поля."});
+// Only the first logical CSV row, exact known headings. Quoted cells and
+// escaped quotes supported; no silent inference of unknown column names.
+function directoryCsvHeader(s,sep){
+ let out=[],field="",quoted=false,after=false;
+ for(let i=0;i<Math.min(s.length,4096);i++){
+  const c=s[i];
+  if(quoted){if(c==='"'){if(s[i+1]==='"'){field+='"';i++}else{quoted=false;after=true}}else field+=c;continue}
+  if(c===sep){out.push(field.trim());field="";after=false;if(out.length>=48)return null;continue}
+  if(c==='\r'||c==='\n'){out.push(field.trim());return out}if(after)return null;
+  if(c==='"'){if(field)return null;quoted=true}else field+=c
+ }
+ return !quoted&&s.length<=4096?[...out,field.trim()]:null
+}
+function directoryCsvMap(s,sep){const h=directoryCsvHeader(s.replace(/^\uFEFF/,""),sep);if(!h)return null;const pairs=Object.entries(DIRECTORY_SCHEMA).map(([k,v])=>[k,h.indexOf(v)]);return pairs.every(([k,i])=>i>=0&&h.filter(x=>x===DIRECTORY_SCHEMA[k]).length===1)?Object.fromEntries(pairs):null}
+function directoryOptions(file,sourceKey,policy,encoding,separator,columns){
+ const name=typeof file?.name==="string"?file.name.toLowerCase():"",format=name.endsWith(".xlsx")?"xlsx":name.endsWith(".csv")?"csv":name.endsWith(".xls")?"xls":null;
+ if(!format)throw Error("Выберите XLS, XLSX или CSV.");
+ if(!Number.isSafeInteger(file.size)||file.size<1||file.size>2*1024*1024)throw Error("Файл должен быть от 1 байта до 2 МБ");
+ if(typeof sourceKey!=="string"||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(sourceKey))throw Error("Выберите источник 1С (латинский код источника)");
+ if(!["skip","create"].includes(policy))throw Error("Выберите действие для совпадающих позиций");
+ const keys=Object.keys(DIRECTORY_SCHEMA),mapping=Object.fromEntries(keys.map(k=>[k,Number(columns[k])]));
+ if(keys.some(k=>typeof columns[k]!=="string"||!/^(?:0|[1-9][0-9]?)$/.test(columns[k]))||Object.values(mapping).some(x=>!Number.isInteger(x)||x<0||x>=48)||new Set(Object.values(mapping)).size!==4)throw Error("Укажите четыре разных столбца");
+ if(format==="xls"&&keys.some((k,i)=>mapping[k]!==i))throw Error("Для XLS порядок четырёх столбцов фиксирован");
+ if(format==="csv"&&(!["utf-8-sig","cp1251"].includes(encoding)||![";",",","\t"].includes(separator)))throw Error("Проверьте настройки CSV");
+ return {kind:"catalog_1c_pending",format,mapping,header:1,sheet:0,encoding:format==="csv"?encoding:"",separator:format==="csv"?separator:"",source_key:sourceKey,ambiguous_policy:policy}
+}
+function directoryReviewValid(p,scope,options,revision){
+ const count=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000,known=k=>Object.prototype.hasOwnProperty.call(DIRECTORY_STATUS,k);
+ if(!p||p.organization!==scope.id||p.kind!=="catalog_1c_pending"||p.source_key!==options.source_key||p.ambiguous_policy!==options.ambiguous_policy||!Object.entries(DIRECTORY_SCHEMA).every(([k,v])=>p.header?.[k]===v)||!Number.isSafeInteger(p.revision)||p.revision!==revision||!Array.isArray(p.rows)||p.rows.length>1000||!count(p.new_count)||!count(p.skip_review_count)||typeof p.preview_token!=="string"||p.preview_token.length<1||p.preview_token.length>4096||!/^[-A-Za-z0-9_.:]+$/.test(p.preview_token)||typeof p.organization_name!=="string"||!p.counts||Array.isArray(p.counts)||typeof p.counts!=="object")return false;
+ const calculated={};let skips=0,last=1;
+ for(const row of p.rows){
+  if(!row||!Number.isSafeInteger(row.row)||row.row<=last||row.row>1020||!known(row.status))return false;last=row.row;
+  calculated[row.status]=(calculated[row.status]||0)+1;
+  if(!["ready_pending","unchanged_skip"].includes(row.status))skips++;
+  if(row.status!=="error"&&(!row.data||!uuidLike(row.data.source_uuid)||typeof row.data.name!=="string"||typeof row.data.unit!=="string"||typeof row.data.article!=="string"))return false;
+ }
+ return (calculated.ready_pending||0)===p.new_count&&skips===p.skip_review_count&&Object.entries(p.counts).every(([k,n])=>known(k)&&count(n)&&n>0&&calculated[k]===n)&&Object.keys(p.counts).length===Object.keys(calculated).length
+}
+function directoryImportScreen(){
+ if(!directoryImportAllowed())return;
+ const scope=directoryScope(),root=el("section",{class:"catalog-import-screen"}),feedback=el("p",{class:"catalog-import-feedback",role:"status","aria-live":"polite"}),output=el("div",{class:"catalog-import-preview"});
+ const file=el("input",{type:"file",accept:".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"}),source=choice("source_key",[["","Выберите источник"],["1c-desktop-main","Рабочая 1С"],["other","Другой источник"]],""),customSource=el("input",{name:"custom_source",maxlength:64,placeholder:"Код на латинице"}),encoding=choice("encoding",[["utf-8-sig","UTF-8"],["cp1251","Windows-1251"]],"utf-8-sig"),sep=choice("separator",[[";","Точка с запятой"],[",","Запятая"],["\t","Табуляция"]],";"),policy=choice("ambiguous_policy",[["skip","Пропустить неоднозначные"],["create","Создать отдельные позиции"]],"skip");
+ const customSlot=el("div",{hidden:true},field("Код другого источника",customSource)),csv=el("div",{class:"mini-fields catalog-import-csv",hidden:true},field("Кодировка CSV",encoding),field("Разделитель CSV",sep));
+ const keys=Object.keys(DIRECTORY_SCHEMA),cols=Object.fromEntries(keys.map((k,i)=>[k,choice(k,Array.from({length:48},(_,j)=>[String(j),"Столбец "+(j+1)]),String(i))]));
+ let preview=null,sequence=0;
+ const current=()=>directoryScopeCurrent(scope,root)&&settingsMode==="child"&&directoryImportAllowed();
+ function invalidate(){sequence++;preview=null;output.replaceChildren();feedback.textContent="";}
+ function discard(){if(!navigationAllowed())return;file.value="";invalidate();settingsNavigation()}
+ function options(f=file.files?.[0]){return directoryOptions(f,source.value==="other"?customSource.value:source.value,policy.value,encoding.value,sep.value,Object.fromEntries(keys.map(k=>[k,cols[k].value])))}
+ async function suggestCsv(){const f=file.files?.[0],seq=sequence;csv.hidden=!f?.name.toLowerCase().endsWith(".csv");if(csv.hidden||!f||!f.size||f.size>2*1024*1024)return;
+  try{const bytes=await f.slice(0,16384).arrayBuffer();const s=new TextDecoder(encoding.value==="cp1251"?"windows-1251":"utf-8",{fatal:true}).decode(bytes,{stream:true});const mapping=directoryCsvMap(s,sep.value);
+   if(sequence!==seq||file.files?.[0]!==f||!current())return;if(mapping)for(const k of keys)cols[k].value=String(mapping[k]);feedback.textContent=mapping?"Заголовки CSV сопоставлены. Проверьте столбцы.":"Проверьте кодировку, разделитель и столбцы вручную."
+  }catch{if(sequence===seq&&current())feedback.textContent="Не удалось определить заголовки CSV. Проверьте настройки."}}
+ file.addEventListener("change",()=>{invalidate();const f=file.files?.[0],isXls=!!f?.name.toLowerCase().endsWith(".xls");for(const [i,k] of keys.entries()){cols[k].value=String(i);cols[k].disabled=isXls}csv.hidden=true;if(isXls)feedback.textContent="Порядок столбцов XLS фиксирован. Идентификаторы 1С сохраняются.";else void suggestCsv()});
+ for(const c of [encoding,sep])c.addEventListener("change",()=>{invalidate();void suggestCsv()});
+ source.addEventListener("change",()=>{invalidate();customSlot.hidden=source.value!=="other"});customSource.addEventListener("input",invalidate);
+ for(const c of [policy,...Object.values(cols)])c.addEventListener("change",invalidate);
+ function renderPreview(p){
+  const ids=new Set(p.rows.map(r=>r.key?.[0]==="source_uuid"?r.key[1]:r.data?.source_uuid).filter(uuidLike));
+  const confirm=el("input",{type:"checkbox"}),commit=button("Импортировать "+p.new_count+" позиций",()=>{if(navigationAllowed())run(()=>commitPreview(p))},true);commit.disabled=!p.new_count||p.skip_review_count>0;
+  confirm.addEventListener("change",()=>{commit.disabled=!p.new_count||p.skip_review_count>0&&!confirm.checked});p.confirm=confirm;
+  const more=el("details",{class:"catalog-import-rows"},el("summary",{},"Строки и результаты проверки ("+p.rows.length+")"),p.rows.map(r=>el("div",{class:"catalog-import-review-row"},el("div",{},el("b",{},"Строка "+r.row+" · "+(r.data?.name||"—")),text((r.data?.unit||"")+(r.duplicate_name?" · Одинаковое название":"")+(r.ambiguous_existing?" · Создаётся отдельно":"")),r.error?text(DIRECTORY_ERROR[r.error]||"Проверьте строку"):null),chip(DIRECTORY_STATUS[r.status],r.status==="ready_pending"?"green":r.status==="unchanged_skip"?"neutral":"amber"))));
+  output.replaceChildren(panel(el("div",{class:"catalog-import-result"},icon("check"),el("b",{},p.rows.length+" строк · "+ids.size+" уникальных ID")),el("p",{},"Организация: "+p.organization_name),el("div",{class:"catalog-import-counts"},Object.entries(p.counts).map(([k,n])=>chip(DIRECTORY_STATUS[k]+" · "+n,k==="ready_pending"?"green":"neutral"))),more,el("p",{class:"catalog-import-caution"},"Тип и цена не заполнены. Позиции нельзя выбрать в счёт, пока оба поля не указаны."),p.rows.some(r=>r.ambiguous_existing)?el("p",{class:"catalog-import-caution"},"Совпадающие позиции будут добавлены отдельно. Уже существующие записи не изменятся."):null,p.skip_review_count?el("label",{class:"catalog-import-check"},confirm,"Подтверждаю пропуск "+p.skip_review_count+" строк после проверки"):null,p.new_count?commit:text("Новых позиций нет. Ничего не импортировано.")))
+ }
+ async function inspect(){
+  invalidate();const seq=sequence,f=file.files?.[0];let opt;try{opt=options(f)}catch(e){feedback.textContent=e.message;return}
+  const optionsText=JSON.stringify(opt);feedback.textContent="Проверяю файл…";
+  try{
+   if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}
+   // Snapshot exact <=2 MiB bytes only after the user deliberately clicked.
+   const bytes=new Blob([await f.arrayBuffer()],{type:"application/octet-stream"});
+   if(!current()||seq!==sequence||file.files?.[0]!==f||bytes.size!==f.size)return;
+   const p=await directoryRaw("orgs/"+scope.id+"/directory-import/preview",bytes,optionsText,scope.actor);
+   if(!current()||seq!==sequence)return;
+   if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}
+   if(seq!==sequence||file.files?.[0]!==f)return;
+   if(!directoryReviewValid(p,scope,opt,org.revision))throw new ApiError(409,"import_preview_changed");
+   preview={...p,file:f,bytes,options:opt,optionsText};feedback.textContent="Предпросмотр готов. Проверьте результат.";renderPreview(preview)
+  }catch(e){
+   if(!current()||seq!==sequence)return;if(e.status===401)throw e;
+   if([403,404].includes(e.status)){
+    try{if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}}catch{app.hidden=true;apHide();recoveryGate();return}
+   }
+   feedback.textContent=DIRECTORY_ERROR[e.code]||"Не удалось проверить файл. Измените настройки или повторите."
+  }
+ }
+ async function commitPreview(p){
+  if(preview!==p||!p.new_count||p.skip_review_count&&!p.confirm.checked||file.files?.[0]!==p.file)return;
+  if(JSON.stringify(options())!==p.optionsText)return;
+  if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}
+  if(preview!==p||file.files?.[0]!==p.file||JSON.stringify(options())!==p.optionsText)return;
+  if(org.revision!==p.revision){invalidate();feedback.textContent=DIRECTORY_ERROR.revision_conflict;return}
+  if(pending)return;
+  pending={path:"orgs/"+scope.id+"/directory-import/commit",key:crypto.randomUUID(),actor:scope.actor,orgId:scope.id,issuing:false,importUpload:{scope,bytes:p.bytes,optionsText:p.optionsText,sourceKey:p.options.source_key,token:p.preview_token,skip:p.skip_review_count?"yes":"no",revision:p.revision,count:p.new_count,reject:()=>{if(current()){invalidate();feedback.textContent="Импорт не подтверждён. Повторите предпросмотр."}}}};
+  await sendPending()
+ }
+ root.append(panel(el("h2",{},"Файл Excel"),field("Источник 1С",source),customSlot,field("Файл XLS, XLSX или CSV",file),text("До 2 МБ и 1000 строк. XLS — только стандартная выгрузка 1С из четырёх столбцов. Файл отправляется только по кнопке проверки."),csv,el("h2",{},"Сопоставление полей"),text("Первый лист · первая строка заголовков. Для XLS порядок фиксирован; для XLSX и CSV можно изменить."),el("div",{class:"catalog-import-mapping"},keys.map(k=>field(DIRECTORY_SCHEMA[k],cols[k]))),field("Возможные совпадения",policy),text("Одинаковые названия с разными ID остаются отдельными позициями."),button("Предпросмотр",()=>{if(navigationAllowed())run(inspect)},true),button("Отмена",discard),feedback),output);
+ open("Импорт номенклатуры",root,"Из 1С",null,false);activeDirty=()=>!!file.files?.length
+}
+function catalogPendingMode(){return tab==="catalog"&&["pending","pending-archived"].includes(statusFilter)}
+function catalogImportToolbar(d){
+ const count=Number.isSafeInteger(d.pending_count)?d.pending_count:Number.isSafeInteger(d.catalogPendingCount)?d.catalogPendingCount:null;
+ const tabs=[["all","Все"],["pending","Не заполнено"+(count===null?"":" "+count)],["pending-archived","Архив импорта"]];
+ const where=catalogPendingMode()?statusFilter:"all";
+ return el("div",{class:"catalog-import-toolbar"},el("div",{class:"mini-tabs catalog-import-tabs",role:"group","aria-label":"Номенклатура"},tabs.map(([v,label])=>el("button",{type:"button",class:where===v?"on":"","aria-pressed":String(where===v),click:()=>{if(!navigationAllowed()||!mayLeave())return;statusFilter=v;page=1;return run(load)}},label))))
+}
+function pendingCatalogDetails(values){
+ const kind=values.kind||null,amount=String(values.price??"").trim();
+ if(kind!==null&&!["goods","service"].includes(kind))throw Error("Выберите тип");
+ const price=amount===""?null:minor(amount,2);
+ return {name:String(values.name??"").trim(),unit:String(values.unit??"").trim(),code:String(values.code??"").trim(),price,kind}
+}
+function renderCatalogPending(d){
+ const scope={...directoryScope(),revision:d.revision},archived=statusFilter==="pending-archived",root=panel(),dirty=new Set();root.classList.add("catalog-import-pending");
+ const valid=()=>directoryScopeCurrent(scope,root)&&tab==="catalog"&&statusFilter===(archived?"pending-archived":"pending")&&canWrite()&&snapshot?.revision===scope.revision&&org?.revision===scope.revision;
+ async function revalidate(){if(!valid())throw new ApiError(409,"revision_conflict");if(!await session())return false;if(!directoryIdentityCurrent(scope)){directoryScopeLost(scope,root);return false}if(!valid())throw new ApiError(409,"revision_conflict");return true}
+ function alterArchive(r){if(!navigationAllowed()||!valid()||!mayLeave())return;if(!window.confirm(archived?"Восстановить позицию для заполнения?":"Перенести незаполненную позицию в архив?"))return;run(async()=>{if(await revalidate())await write("catalog-import-pending/archive",{entry:r.id,archived:!archived},scope.revision)})}
+ function edit(r){
+  const v=r.details||{},price=el("input",{name:"price",type:"text",inputmode:"decimal",value:v.price===null?"":decimal(v.price,2),placeholder:"Не указана",maxlength:24});
+  const radios=[["","Не указан"],["goods","Товар"],["service","Услуга"]].map(([value,label])=>el("label",{class:"catalog-import-radio"},el("input",{type:"radio",name:"kind",value,checked:(v.kind||"")===value}),label));
+  const kind=el("fieldset",{class:"catalog-import-kind"},el("legend",{},"Тип"),el("div",{class:"catalog-import-options"},radios));
+  const name=field("Наименование",el("input",{name:"name",value:v.name,maxlength:190,required:true})),unit=field("Ед. изм.",el("input",{name:"unit",value:v.unit,maxlength:12,required:true})),code=field("Артикул / код",el("input",{name:"code",value:v.code||"",maxlength:30}));
+  const save=el("button",{type:"submit",name:"save",class:"btn soft"},"Сохранить"),promote=el("button",{type:"submit",name:"complete",class:"btn primary"},"Сохранить и добавить");
+  const editor=el("form",{class:"mini-form catalog-import-edit",submit:e=>{
+   e.preventDefault();if(!navigationAllowed()||!valid())return;
+   const complete=e.submitter?.name==="complete",values=Object.fromEntries(new FormData(e.currentTarget));
+   if([...dirty].some(id=>id!==r.id)&&!window.confirm("Несохранённые изменения в других позициях будут потеряны. Продолжить?"))return;
+   run(async()=>{const details=pendingCatalogDetails(values);if(complete&&(details.price===null||details.kind===null))throw Error("Укажите тип и цену");if(await revalidate())await write("catalog-import-pending",{entry:r.id,details,complete},scope.revision)})
+  }},kind,field("Цена, ₽",price),el("details",{class:"catalog-import-more-fields"},el("summary",{},"Название, единица и артикул"),name,unit,code),text("Пустая цена не равна нулю. Сохраните поля или добавьте позицию в номенклатуру после заполнения типа и цены."),el("div",{class:"catalog-import-editor-actions"},save,promote));
+  function updatePromote(){try{const details=pendingCatalogDetails(Object.fromEntries(new FormData(editor)));promote.disabled=details.kind===null||details.price===null}catch{promote.disabled=true}}
+  const changed=()=>{dirty.add(r.id);updatePromote()};editor.addEventListener("input",changed);editor.addEventListener("change",changed);updatePromote();return editor
+ }
+ root.append(el("div",{class:"catalog-import-pending-head"},el("h2",{},archived?"Архив импорта":"Не заполнено"),text(d.count+" позиций")),d.rows.length?null:el("div",{class:"mini-empty"},icon("box"),el("b",{},archived?"Архив пуст":"Нет незаполненных позиций")));
+ for(const r of d.rows){const v=r.details||{},label=v.kind==="goods"?"Товар":v.kind==="service"?"Услуга":"—",tail=el("div",{class:"catalog-import-tail"},el("span",{},"Тип: "+label),el("span",{},"Цена: "+(v.price===null?"—":displayMoney(v.price))),chip(archived?"Архив":r.missing?.length?"Не заполнено":"Готово к добавлению",archived||r.missing?.length?"amber":"green")),body=[el("div",{class:"catalog-import-name"},el("b",{},v.name||r.name),text((v.unit||r.unit)+(v.code?" · "+v.code:""))),tail];
+  if(canWrite()&&!archived){const detail=el("details",{class:"catalog-import-item"},el("summary",{},body,icon("down")));let opened=false;detail.addEventListener("toggle",()=>{if(detail.open&&!opened){opened=true;detail.append(edit(r),button("В архив",()=>alterArchive(r)))}});root.append(detail)}
+  else root.append(el("div",{class:"catalog-import-static"},body,canWrite()&&archived?button("Восстановить",()=>alterArchive(r)):null));
+ }
+ activeDirty=()=>dirty.size>0;return root
 }
 
 function catalogForm(r){open("Номенклатура",panel(form([fieldText("Название","name",r?.name||""),fieldText("Ед. изм.","unit",r?.unit||"шт"),fieldText("Цена, ₽","price",r?(r.price/100).toFixed(2):""),fieldText("Код","code",r?.code||"",false),field("Тип",choice("kind",[["goods","Товар"],["service","Услуга"]],r?.kind))],f=>write("catalog",{item:r?.id||null,details:{name:f.get("name"),unit:f.get("unit"),price:minor(f.get("price"),2),code:f.get("code"),kind:f.get("kind")}})),r?button(r.archived?"Восстановить":"В архив",()=>run(()=>write("catalog/archive",{item:r.id,archived:!r.archived}))):null))}
@@ -1864,6 +2071,7 @@ async function beginForegroundCheck(){
   if(!old&&app.querySelector(".ws-chooser")&&!org){chooseOrg(workspaceChooserStatus);return}
   if(pending){renderPending();return}
   if(old&&(!org||org.id!==old||org.role!==oldRole)){snapshot=null;resetEditor();orgDemo=null;orgProfileReady=null;shellKey="";chooseOrg();alert("Доступ к организации изменился.");return}
+  if(old&&app.querySelector(".catalog-import-screen")&&!directoryImportAllowed()){snapshot=null;resetEditor();chooseOrg();alert("Доступ к импорту изменился.");return}
   if(old&&settingsMode==="root"){settingsHomeVerified();return}
   if(old&&app.querySelector(".settings-organizations")){if(workspacesEnabled())settingsOrgVerified();else settingsHomeVerified();return}
   if(old&&org.revision!==oldRev){
