@@ -5,7 +5,7 @@ from .records import snapshot_response,page_param
 
 INVOICE_KEYS={"party","number","date","due","vat","contract","lines"}
 def save_draft(org,data):
-    if type(data["invoice"])!=dict or not INVOICE_KEYS<=set(data["invoice"])<=INVOICE_KEYS|{"note","print_assets"}:raise Reject("invalid_invoice")
+    if type(data["invoice"])!=dict or not INVOICE_KEYS<=set(data["invoice"])<=INVOICE_KEYS|{"note","print_assets","contract_id"}:raise Reject("invalid_invoice")
     dr=None
     if data["draft"] is not None:
         dr=InvoiceDraft.objects.filter(organization=org,id=uuid(data["draft"])).first()

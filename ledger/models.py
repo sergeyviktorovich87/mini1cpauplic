@@ -286,3 +286,21 @@ class RealizationIllustratedCopy(models.Model):
 
     class Meta:
         constraints=[models.CheckConstraint(condition=models.Q(stamp__isnull=False)|models.Q(signature__isnull=False),name="realization_copy_assets_nonempty")]
+
+class PartyContract(models.Model):
+    """Directory entry; documents retain their own printable contract text."""
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    party=models.ForeignKey(Party,on_delete=models.PROTECT,related_name="contracts")
+    number=models.CharField(max_length=60)
+    date=models.DateField()
+    name=models.CharField(max_length=140)
+    archived=models.BooleanField(default=False)
+    preferred=models.BooleanField(default=False)
+
+    class Meta:
+        constraints=[
+            models.UniqueConstraint(fields=["party","number","date","name"],name="party_contract_unique"),
+            models.UniqueConstraint(fields=["party"],condition=models.Q(preferred=True),name="party_contract_single_preferred"),
+            models.CheckConstraint(condition=models.Q(archived=False)|models.Q(preferred=False),name="party_contract_active_preferred"),
+        ]
+        indexes=[models.Index(fields=["party","archived"],name="party_contract_active_idx")]
