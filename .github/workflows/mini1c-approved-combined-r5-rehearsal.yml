@@ -1,0 +1,142 @@
+name: Mini1C approved contracts constructor import R5 synthetic rehearsal (read only)
+on:
+  push:
+    branches: [candidate/mini1c-approved-combined-r5]
+permissions:
+  contents: read
+concurrency:
+  group: mini1c-approved-combined-r5
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/candidate/mini1c-approved-combined-r5' &&
+      github.event_name == 'push' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, full-django]
+    steps:
+      - name: Checkout exact synthetic candidate without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify entire reviewed source list and strict R5 harness
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+          BASE_TREE: 0a1b0be1201a671eee619f0cd05615932fd3d0a9
+          SOURCE_LIST_SHA: 7c103402505a7e911e88038b7e845e101306d8749d50aa57e1cce32c8c6b0126
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]
+          [[ "$(git rev-parse "$BASE_SHA^{tree}")" == "$BASE_TREE" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          python3 - <<'PY'
+          import hashlib,os,subprocess
+          from pathlib import Path
+          workflow=b'.github/workflows/mini1c-approved-combined-r5-rehearsal.yml'
+          raw=subprocess.check_output(['git','ls-tree','-r','HEAD'])
+          rows=raw.splitlines(keepends=True)
+          key=lambda row:row.split(b'\t',1)[1].rstrip(b'\n')
+          workflows=[r for r in rows if key(r)==workflow]
+          assert len(workflows)==1 and workflows[0].startswith(b'100644 blob ')
+          assert hashlib.sha256(b''.join(r for r in rows if key(r)!=workflow)).hexdigest()==os.environ['SOURCE_LIST_SHA']
+          pins={
+              'scripts/test_directory_import_browser.cjs':'68527b690dc7e5f3e2686488ab15d2efde41d2c90c00b33845f69c4520491437',
+              'scripts/test_directory_import_fixture.py':'771dba3f064f2b4ac42e322268be72241784c1813055df8f00053d5ea84453ed',
+              'scripts/test_directory_import_runner.py':'7a4e32b5c2cb294e5897f86d299099db53a2cb7b48754129850c0d9072ef6b6a',
+              'scripts/test_approved_combined_browser_runner.py':'2b71643ed1d55b9118e240d19ecaf712b9fbecaf9e1e174adc18a418d1adea58',
+          }
+          for filename,digest in pins.items():assert hashlib.sha256(Path(filename).read_bytes()).hexdigest()==digest
+          PY
+          printf 'APPROVED_COMBINED_EXACT_CANDIDATE_OK %s %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+      - name: Install pinned synthetic test prerequisites
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mini1c-ci"
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          python -m pip install -r requirements.txt
+          if [[ "$ENGINE" == full-django ]]; then
+            if ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends poppler-utils
+            fi
+            command -v pdftotext
+          else
+            npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.58.2
+            "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+            command -v openssl
+          fi
+      - name: Run full file-backed synthetic tests, Node guards and forward migration
+        if: matrix.engine == 'full-django'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export MINI_SECRET_KEY=synthetic-key-for-layout-test-long-0123456789-abcdefghijk MINI_HOST=testserver MINI_PRODUCTION=0 MINI_WORKSPACES_ENABLED=0
+          export MINI_DB="$RUNNER_TEMP/base.sqlite3" MINI_TEST_DB="$RUNNER_TEMP/test-approved.sqlite3"
+          proof="$RUNNER_TEMP/approved-proof"; mkdir -p "$proof"
+          for f in scripts/test_*_client.cjs; do echo "=== $f"; node "$f"; done | tee "$proof/node.log"
+          grep -q '^APPROVED_COMBINED_CLIENT_OK ' "$proof/node.log"
+          grep -q '^DIRECTORY_IMPORT_CLIENT_OK ' "$proof/node.log"
+          grep -Fxq DIRECTORY_IMPORT_PENDING_DOM_OK "$proof/node.log"
+          grep -Fxq DIRECTORY_IMPORT_POLICY_LABELS_OK "$proof/node.log"
+          grep -q '^PRINT_LAYOUT_CLIENT_OK ' "$proof/node.log"
+          grep -Fxq 'CONTRACT_DELAYED_SESSION_OK 6/6' "$proof/node.log"
+          python manage.py makemigrations --check --dry-run
+          python manage.py test ledger --noinput -v 1 2>&1 | tee "$proof/django.log"
+          grep -Eq '^Ran 325 tests in ' "$proof/django.log"
+          grep -Fxq OK "$proof/django.log"
+          base="$RUNNER_TEMP/approved-alpha35-base"; mkdir "$base"
+          git archive c1bea3b6b4312cb78f63e86c0440a09d5c42feb8 | tar -xf - -C "$base"
+          python scripts/test_contract_layout_upgrade.py --base-source "$base" | tee "$proof/upgrade.log"
+          grep -q '^COPY_GUARD_PINNED_REPLACEMENT_OK ' "$proof/upgrade.log"
+          grep -q '^CONTRACT_LAYOUT_IMPORT_FORWARD_UPGRADE_OK ' "$proof/upgrade.log"
+          echo APPROVED_COMBINED_FULL_FILE_BACKED_OK
+      - name: Run all three actual synthetic HTTPS browser suites and verify all databases
+        if: matrix.engine != 'full-django'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          unset MINI_BROWSER_PATH
+          proof="$RUNNER_TEMP/approved-proof"; mkdir -p "$proof"
+          python scripts/test_approved_combined_browser_runner.py --browser "$ENGINE" --proof "$proof" | tee "$proof/browser.log"
+          grep -Fxq "APPROVED_COMBINED_BROWSER_OK $ENGINE" "$proof/browser.log"
+          grep -Fxq "DIRECTORY_IMPORT_BROWSER_OK $ENGINE" "$proof/browser.log"
+          grep -Fxq DIRECTORY_IMPORT_BROWSER_DB_OK "$proof/browser.log"
+          grep -Fxq DIRECTORY_IMPORT_BYTES_PROOF_OK "$proof/browser.log"
+          grep -Fxq DIRECTORY_IMPORT_CLIENT_UNCERTAIN_OK "$proof/browser.log"
+          grep -Fxq DIRECTORY_IMPORT_LOST_SUCCESS_PROOF_OK "$proof/browser.log"
+          grep -Fxq "CONTRACT_FULL_BROWSER_OK $ENGINE" "$proof/browser.log"
+          grep -Fxq CONTRACT_FULL_BROWSER_DB_OK "$proof/browser.log"
+          grep -Fxq "CONSTRUCTOR_FULL_BROWSER_OK $ENGINE" "$proof/browser.log"
+          grep -Fxq CONSTRUCTOR_FULL_BROWSER_DB_OK "$proof/browser.log"
+          grep -Fxq CONSTRUCTOR_FOLD_COSMETIC_16_OK "$proof/browser.log"
+          test -s "$proof/$ENGINE/import/commit-bytes.json"
+          for view in catalog-import-screen catalog-import-pending; do for theme in light dark; do for size in 100 125; do for width in 320 390 720 1440; do
+            test -s "$proof/$ENGINE/import/$view-$theme-$size-$width-$ENGINE.png"
+          done; done; done; done
+          echo "APPROVED_COMBINED_SYNTHETIC_PROOF_OK $ENGINE"
+      - name: Retain synthetic screenshots and verification logs only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: approved-combined-synthetic-${{ matrix.engine }}
+          path: |
+            ${{ runner.temp }}/approved-proof/**/*.png
+            ${{ runner.temp }}/approved-proof/**/*.log
+            ${{ runner.temp }}/approved-proof/**/commit-bytes.json
+          if-no-files-found: warn
+          retention-days: 7

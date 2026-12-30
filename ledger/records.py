@@ -60,6 +60,13 @@ def profile_action(org,data):
     profile,_=OrganizationProfile.objects.update_or_create(organization=org,defaults={"data":r,"demo":data["demo"],**defaults})
     org.name=r["name"];org.save(update_fields=["name"])
     return {"profile":profile.data,"demo":profile.demo,"realization_defaults":realization_defaults(profile)}
+def _insert_new_buyer(org,r):
+    """Persistence only; caller validates fields, org scope and duplicate key
+    under the application's IMMEDIATE transaction before invoking this helper."""
+    p=Party.objects.create(organization=org,name=r["name"])
+    PartyDetails.objects.create(party=p,data=r)
+    return {"id":str(p.id),"name":p.name,"details":r,"archived":p.archived}
+
 def save_buyer(org,data):
     existing_profile=OrganizationProfile.objects.filter(organization=org).first()
     r=buyer(data["details"],bool(existing_profile and existing_profile.demo))
@@ -73,9 +80,9 @@ def save_buyer(org,data):
         if q.exists():raise Reject("duplicate_buyer",409)
     if p:
         p.name=r["name"];p.save(update_fields=["name"])
-    else:p=Party.objects.create(organization=org,name=r["name"])
-    PartyDetails.objects.update_or_create(party=p,defaults={"data":r})
-    return {"id":str(p.id),"name":p.name,"details":r,"archived":p.archived}
+        PartyDetails.objects.update_or_create(party=p,defaults={"data":r})
+        return {"id":str(p.id),"name":p.name,"details":r,"archived":p.archived}
+    return _insert_new_buyer(org,r)
 def save_item(org,data):
     item=None
     if data["item"] is not None:

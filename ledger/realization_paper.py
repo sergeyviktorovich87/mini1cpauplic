@@ -5,7 +5,7 @@ from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.lib.pagesizes import A4,landscape
 from reportlab.lib.units import mm
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate,Spacer,KeepTogether,Table,TableStyle,Image
+from reportlab.platypus import SimpleDocTemplate,Spacer,KeepTogether,Table,TableStyle,Image,PageBreak
 from .realization_print import p,table,identity,vat_note
 from .pdf import fmt_date,qty,money,amount_words,REG,BOLD
 from .finance import Reject,MAX,day,integer,string,total_for,uuid
@@ -125,7 +125,7 @@ def illustrated_seller_assets(images):
             result.extend([p(label,8),im])
     return result
 
-def print_paper_specimen(d, *, activated=False, illustrations=None):
+def print_paper_specimen(d, *, activated=False, illustrations=None, custom=None, plan=None):
     require_snapshot(d,activated=activated)
     if illustrations is not None and (d["demo"] or not illustrations or set(illustrations)-{"stamp","signature"}):raise Reject("invalid_print_assets")
     wide=d["kind"]=="upd2";footer_notice=d["template"]==UPD_TEMPLATE;pagesize=landscape(A4) if wide else A4; width=760 if wide else 510
@@ -159,13 +159,52 @@ def print_paper_specimen(d, *, activated=False, illustrations=None):
         story += [p("Сведения о приёмке / замечания: ______________________________________________",9),p("_________________________________________________________________________",9)]
         l=sign_block("Исполнитель — сдал работы",d["seller_position"],d["seller_name"],d["seller_authority"])
         r=sign_block("Заказчик — принял работы",d["buyer_position"],d["buyer_name"],d["buyer_authority"])
-    if illustrations is not None:l+=illustrated_seller_assets(illustrations)
+    if illustrations is not None and custom is None:l+=illustrated_seller_assets(illustrations)
     story += [Spacer(1,6),KeepTogether([section([[l,r]],[width/2,width/2])])]
     if not footer_notice:story += [Spacer(1,5),p(DISCLAIMER,8)]
-    buf=BytesIO();doc=SimpleDocTemplate(buf,pagesize=pagesize,leftMargin=12*mm,rightMargin=12*mm,topMargin=15*mm,bottomMargin=15*mm,title=title,author="Мини-1С")
+    # Custom copy only: measure ordinary occupied floor first using the exact
+    # story/renderer, then render the validated graphics on the final sheet.
+    # No production route invokes this experimental branch yet.
+    form="upd2-copy" if wide else "act-copy"
+    floors={}
+    maker=NumberedCanvas
+    cls=SimpleDocTemplate
+    if custom is not None:
+        from .print_layout import canonical,needs_extra_page,draw_graphics,graphic_top
+        if not illustrations:raise Reject("invalid_print_assets")
+        data=canonical(form,custom["payload"])
+        class MeasuredDocument(SimpleDocTemplate):
+            def afterFlowable(self,flowable):
+                if not isinstance(flowable,PageBreak):
+                    floors[self.page]=min(floors.get(self.page,pagesize[1]),self.frame._y)
+        cls=MeasuredDocument
+        if plan is None:
+            extra=custom["extra_page"]
+            if type(extra)!=bool:raise Reject("print_layout_preflight_required",409)
+            if extra:story += [PageBreak(),p("Отдельный графический лист · изображения продавца, не подпись",9,True)]
+            class LayoutCanvas(NumberedCanvas):
+                def save(self):
+                    n=len(self._paper_pages)
+                    if n not in floors:raise Reject("print_layout_body_geometry",409)
+                    if needs_extra_page(form,data,illustrations,pagesize[1]-floors[n]):
+                        raise Reject("print_layout_preflight_required",409)
+                    for i,state in enumerate(self._paper_pages,1):
+                        self.__dict__.update(state);self.saveState()
+                        self.setFont(REG,8)
+                        if i==n:
+                            self.drawString(12*mm,pagesize[1]-graphic_top(form,data,illustrations)+2,"Графические изображения продавца (не подпись)")
+                            draw_graphics(self,form,data,illustrations)
+                        self.setFont(REG,7);self.drawRightString(self._pagesize[0]-12*mm,7*mm,f"Страница {self._pageNumber} из {n}")
+                        self.restoreState();pdfcanvas.Canvas.showPage(self)
+                    pdfcanvas.Canvas.save(self)
+            maker=LayoutCanvas
+    buf=BytesIO();doc=cls(buf,pagesize=pagesize,leftMargin=12*mm,rightMargin=12*mm,topMargin=15*mm,bottomMargin=15*mm,title=title,author="Мини-1С")
     fingerprint=hashlib.sha256(json.dumps(d,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:12].upper()
     if illustrations is not None:
         fingerprint=hashlib.sha256((fingerprint+COPY_TEMPLATES[d["template"]]+"".join(k+hashlib.sha256(v).hexdigest() for k,v in sorted(illustrations.items()))).encode()).hexdigest()[:12].upper()
+    if custom is not None:
+        from .print_layout import layout_digest
+        fingerprint=hashlib.sha256((fingerprint+layout_digest(form,custom["payload"])+str(custom.get("extra_page"))).encode()).hexdigest()[:12].upper()
     short_title=("УПД-2" if wide else "Акт работ")+" № "+str(d["number"])
     def footer(canvas,doc):
         canvas.saveState();canvas.setFont(BOLD,8);canvas.drawCentredString(pagesize[0]/2,pagesize[1]-8*mm,"КОПИЯ С ИЗОБРАЖЕНИЯМИ • НЕ ПОДПИСАНА" if illustrations is not None else "ДЕМО • НЕ ДЛЯ УЧЁТА" if d["demo"] else "НЕ ПОДПИСАН • ДЛЯ СОБСТВЕННОРУЧНОЙ ПОДПИСИ")
@@ -174,5 +213,8 @@ def print_paper_specimen(d, *, activated=False, illustrations=None):
             # existing ID/page number at 7 mm. No table or signature is shrunk.
             canvas.setFont(REG,8);canvas.drawString(12*mm,11*mm,DISCLAIMER)
         canvas.setFont(REG,7);canvas.drawString(12*mm,7*mm,short_title+" · ID формы: "+fingerprint+" · плановая дата: "+fmt_date(d["date"]));canvas.restoreState()
-    doc.build(story,onFirstPage=footer,onLaterPages=footer,canvasmaker=NumberedCanvas)
+    doc.build(story,onFirstPage=footer,onLaterPages=footer,canvasmaker=maker)
+    if custom is not None and plan is not None:
+        if not floors or max(floors)!=doc.page:raise Reject("print_layout_body_geometry",409)
+        plan.update(extra_required=needs_extra_page(form,data,illustrations,pagesize[1]-floors[doc.page]),pages=doc.page)
     return buf.getvalue()
