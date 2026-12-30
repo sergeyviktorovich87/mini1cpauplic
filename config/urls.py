@@ -20,6 +20,8 @@ urlpatterns += [
  path("api/v1/orgs/<uuid:org_id>/buyers",records.buyers),
  path("api/v1/orgs/<uuid:org_id>/catalog",records.catalog),
 ]
+from ledger import contracts
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/parties/<uuid:party_id>/contracts",contracts.directory)]
 from ledger import stamp_assets
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/print-assets",stamp_assets.assets)]
 from ledger import drafts

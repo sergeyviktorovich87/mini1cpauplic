@@ -103,7 +103,7 @@ if(process.env.MINI_BROWSER_PATH)options.executablePath=process.env.MINI_BROWSER
    }
    await button("Перенести в счёт").click();await p.locator(".invoice-line").first().waitFor();await idle();
    assert.equal(await p.locator(".invoice-line").count(),2);await layout();
-   await p.locator("input[name=contract]").press("Enter");await idle();
+   await p.locator("input[name=number]").press("Enter");await idle();
    assert.ok(await button("Выставить счёт").isVisible());
   };
   const pdf=async()=>{

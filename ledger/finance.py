@@ -72,7 +72,8 @@ def validate_invoice(org,data,exclude_draft=None):
     if "note" in data:memo_text(data["note"])
     vat=data["vat"]
     if type(vat)!=str or vat not in INVOICE_VAT:raise Reject("invalid_vat")
-    contract=string(data["contract"],180,True)
+    from .contracts import resolve_invoice_contract
+    contract=resolve_invoice_contract(org,p,data)
     if type(data["lines"])!=list or not 1<=len(data["lines"])<=100:raise Reject("invalid_lines")
     lines=[]
     for l in data["lines"]:
@@ -174,7 +175,7 @@ def mutation(request,org_id,route,keys,action,roles=("owner","editor"),optional=
     except (ValueError,TypeError,KeyError,UnicodeError):return reply({"error":"invalid_input"},400)
     try:
         with transaction.atomic():
-            if route in ("invoice","issue","realization-copy-reserve"):fresh_issue_actor(request)
+            if route in ("invoice","issue","realization-copy-reserve") or route.startswith("party-contract:") or (route=="draft" and isinstance(data.get("invoice"),dict) and "contract_id" in data["invoice"]):fresh_issue_actor(request)
             org=member(request,org_id)
             if not org:return reply({"error":"not_found"},404)
             if not access(request.user,org,roles):return reply({"error":"forbidden"},403)
@@ -207,7 +208,7 @@ def invoices(request,org_id):
         except OperationalError as e:
             if "locked" not in str(e).lower():raise
             return reply({"error":"retry"},503)
-    return mutation(request,org_id,"invoice",["party","number","date","due","vat","contract","lines"],create_invoice,optional=("note","print_assets"))
+    return mutation(request,org_id,"invoice",["party","number","date","due","vat","contract","lines"],create_invoice,optional=("note","print_assets","contract_id"))
 @require_http_methods(["POST"])
 def moves(request,org_id):
     return mutation(request,org_id,"movement",["party","invoice","kind","date","value","contract","reference"],add_movement)
