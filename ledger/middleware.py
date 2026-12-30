@@ -54,5 +54,12 @@ class EdgeGuardMiddleware:
         if request.method=="POST":
             raw=request.META.get("CONTENT_LENGTH","")
             if not raw.isascii() or not raw.isdigit():return JsonResponse({"error":"length_required"},status=411)
-            if len(raw)>8 or int(raw)>settings.DATA_UPLOAD_MAX_MEMORY_SIZE:return JsonResponse({"error":"body_too_large"},status=413)
+            limit=settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+            import re
+            if re.fullmatch(r"/api/v1/orgs/[0-9a-fA-F-]{36}/directory-import/(preview|commit)",request.path):
+                if request.content_type!="application/octet-stream" or request.META.get("HTTP_CONTENT_ENCODING","identity")!="identity":
+                    return JsonResponse({"error":"import_invalid_format"},status=415)
+                from .catalog_import_parser import MAX_BYTES
+                limit=MAX_BYTES
+            if len(raw)>8 or int(raw)>limit:return JsonResponse({"error":"body_too_large"},status=413)
         return self.get_response(request)

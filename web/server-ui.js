@@ -613,7 +613,7 @@ async function signout(actor=user?.actor){
  }
 }
 function disable(v){app.querySelectorAll("button,input,select,textarea").forEach(n=>{if(v){if(!n.disabled){n.dataset.busy="1";n.disabled=true}}else if(n.dataset.busy){n.disabled=false;delete n.dataset.busy}})}
-async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({invalid_realization_defaults:"Укажите ФИО и должность подписанта или оставьте все поля пустыми.",revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",catalog_classification_conflict:"Позиция номенклатуры изменилась. Выберите её заново.",invoice_line_kind_mismatch:"Вид позиции отличается от исходного счёта. Используйте вид из счёта; для товаров оформите УПД.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_due:"Срок оплаты не может быть раньше даты счёта.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
+async function run(fn,reset=true){if(busy||foregroundCheck||foregroundGate)return;busy=true;disable(true);if(reset)alert("");try{await fn()}catch(e){if(e.status===401){clear();login();alert("Сессия изменена. Войдите снова.")}else alert(({invalid_contract:"Проверьте номер, дату, название и статус договора.",duplicate_contract:"Такой договор уже есть у контрагента.",contract_selection_conflict:"Договор изменился. Обновите список и выберите его снова.",invalid_realization_defaults:"Укажите ФИО и должность подписанта или оставьте все поля пустыми.",revision_conflict:"Данные изменились в другой вкладке. Обновите список перед новой операцией.",historical_vat_confirmation_required:"Обновите приложение и подтвердите изменение исторической ставки НДС 20%.",invalid_credentials:"Неверный логин или пароль.",login_throttled:"Слишком много попыток. Попробуйте через 15 минут.",account_changed:"Аккаунт изменился.",duplicate_number:"Номер уже занят.",invoice_party_identity_mismatch:"Реквизиты стороны отличаются от исходного счёта или не подтверждены. Проверьте ИНН и наименование. Ранее подготовленный документ требует отдельной проверки.",catalog_classification_conflict:"Позиция номенклатуры изменилась. Выберите её заново.",invoice_line_kind_mismatch:"Вид позиции отличается от исходного счёта. Используйте вид из счёта; для товаров оформите УПД.",duplicate_movement:"Такая операция уже существует.",invoice_already_linked:"Со счётом уже связан документ. Откройте счёт и выберите «Создать на основании» для перехода к нему.",invalid_due:"Срок оплаты не может быть раньше даты счёта.",invalid_vat_date:"Ставка НДС не соответствует фактической дате передачи или выполнения работ. Проверьте дату.",seller_profile_required:"Заполните реквизиты продавца.",invoice_limit:"Сумма превышает остаток.",statement_export_limit:"Слишком большой акт сверки. Уменьшите период.",unsupported_pdf_character:"Документ содержит неподдерживаемый символ. Проверьте текст.",passkey_failed:"Не удалось подтвердить ключ доступа. Повторите попытку или войдите паролем.",passkey_limit:"Достигнут предел ключей доступа."})[e.code]||(e.name==="NotAllowedError"?"Биометрическая проверка отменена или не завершена. Повторите попытку или используйте пароль.":("Ошибка: "+(e.code||e.message))))}finally{busy=false;disable(false)}}
 async function load(){
  snapshot=null;closeDialogs();resetEditor();if(tab==="profile")settingsMode="child";else settingsMode=null;
  const requested={actor:user?.actor,id:org?.id,role:org?.role,tab,month,query,status:statusFilter,page};
@@ -632,9 +632,17 @@ async function load(){
   if(requested.tab==="invoices")params.set("status",requested.status);
   if(requested.tab==="realizations")params.set("kind",requested.status);
   const scope="orgs/"+requested.id+"/";
-  p=await api(scope+(requested.tab==="home"?"summary":requested.tab)+"?"+params,"GET",null,null,requested.actor);
+  const readingPending=requested.tab==="catalog"&&["pending","pending-archived"].includes(requested.status);
+  if(readingPending)params.set("state",requested.status==="pending"?"pending":"archived");
+  p=await api(scope+(readingPending?"catalog-import-pending":requested.tab==="home"?"summary":requested.tab)+"?"+params,"GET",null,null,requested.actor);
   if(!same()){shellKey="";chooseOrg();return}
   if(!Number.isSafeInteger(p.revision))throw Error("Некорректная версия данных");
+  if(requested.tab==="catalog"&&!readingPending){
+   try{const q=await api(scope+"catalog-import-pending?state=pending&page=1","GET",null,null,requested.actor);
+    if(!same()){shellKey="";chooseOrg();return}
+    if(q.revision===p.revision&&Number.isSafeInteger(q.pending_count)&&q.pending_count>=0)p={...p,catalogPendingCount:q.pending_count};
+   }catch(e){if(!same()){shellKey="";chooseOrg();return}if([401,403,404].includes(e.status))throw e}
+  }
   if(requested.tab!=="profile"&&(typeof p.demo!=="boolean"||typeof p.profile_ready!=="boolean")&&(orgDemo===null||orgProfileReady===null)){
    profile=await api(scope+"profile","GET",null,null,requested.actor);
    if(!same()){shellKey="";chooseOrg();return}
@@ -649,11 +657,12 @@ async function load(){
  snapshot=p;org.revision=p.revision;render();window.scrollTo?.(0,0);focusHeading();
  if(tab==="home"&&p.receipt)presentReceipt(p);
 }
-async function write(path,body,revision=snapshot?.revision){
+async function write(path,body,revision=snapshot?.revision,after=null){
  if(!canWrite()||pending||!Number.isSafeInteger(revision))throw Error("Обновите данные");
  const issuing=path==="invoices"||path==="drafts/issue";
  const retry=issuing&&readIssueKey();
- pending={path:base()+path,key:retry||crypto.randomUUID(),body:{...body,expected_revision:revision},actor:user.actor,issuing,orgId:org.id};
+ pending={path:base()+path,key:retry||crypto.randomUUID(),body:{...body,expected_revision:revision},actor:user.actor,issuing,orgId:org.id,role:org.role,appearanceScope:user.appearance_scope,after};
+ if(["catalog-import-pending","catalog-import-pending/archive"].includes(path))pending.catalogSource=directoryScope();
  if(issuing)saveIssueKey(pending.key);
  await sendPending()
 }
@@ -661,13 +670,18 @@ async function sendPending(){
  const p=pending;if(!p)return;
  let result;
  try{
-  result=await api(p.path,"POST",p.body,p.key,p.actor);
+  result=await (p.importUpload?sendImportRawPending(p):p.catalogSource?sendCatalogSourcePending(p):api(p.path,"POST",p.body,p.key,p.actor));
   if(p.issuing&&(!result||result.status!=="issued"||typeof result.id!=="string"||!Number.isSafeInteger(result.revision)))throw new ApiError(200,"invalid_response")
  }
  catch(e){
   if(e.status===401){clear();login();alert("Сессия завершена. Проверьте результат операции после входа.");return}
   if(e.status>=400&&e.status<500&&e.status!==408&&e.code!=="invalid_response"){
    pending=null;
+   const directoryOperation=p.importUpload?.scope||p.catalogSource;
+   if(directoryOperation&&[403,404].includes(e.status)){
+    try{if(await session())directoryScopeLost(directoryOperation,null,!!p.importUpload)}catch{app.hidden=true;apHide();recoveryGate()}
+   }
+   p.importUpload?.reject?.();
    if(p.issuing&&e.code!=="idempotency_conflict"&&e.status!==403)forgetIssue(p.key);
    if(p.uncertain||p.issuing&&e.code==="idempotency_conflict"){if(p.issuing){tab="home";page=1}snapshot=null;app.replaceChildren(panel(text("Не удалось подтвердить предыдущую операцию. Проверьте историю перед повторным внесением."),button("Обновить список",()=>run(load))));return}
    // Known rejection: no commit. Keep the form and its original revision for a safe retry.
@@ -677,7 +691,8 @@ async function sendPending(){
   p.uncertain=true;renderPending();return
  }
  pending=null;resetEditor();
- if(p.path.endsWith("/drafts")){tab="drafts";page=1;month=p.body.invoice.date.slice(0,7);query="";statusFilter="all"}
+ if(p.importUpload){tab="catalog";statusFilter="pending";page=1;query="";settingsMode=null;settingsOrigin=null}
+ else if(p.path.endsWith("/drafts")){tab="drafts";page=1;month=p.body.invoice.date.slice(0,7);query="";statusFilter="all"}
  else if(p.path.endsWith("/drafts/discard")){tab="drafts";page=1}
  else if(p.issuing){
   page=1;query="";statusFilter="all";
@@ -694,7 +709,16 @@ async function sendPending(){
    if(snapshot&&org?.id===p.orgId&&user?.actor===p.actor&&org.revision===result.revision){
     if(!snapshot.receipt){snapshot.receipt=result;presentReceipt(snapshot)}
    }else if(!snapshot?.receipt)alert("Счёт выставлен. Проверьте обновлённый список.")
-  }else alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено")
+  }else if(p.importUpload){if(user?.actor===p.actor&&org?.id===p.orgId)alert("Импортировано "+result.created+" позиций. Заполните тип и цену.")}
+  else {
+   const continued=!p.uncertain&&snapshot&&org?.id===p.orgId&&org.role===p.role&&user?.actor===p.actor&&user.appearance_scope===p.appearanceScope&&snapshot.revision===result.revision&&org.revision===result.revision;
+   if(continued&&p.path.endsWith("/print-layouts")&&result?.form===p.body.form&&result.issuance_enabled===true&&org.role==="owner"){
+    settingsMode="child";await printLayoutScreen(p.body.form);alert("Макет сохранён")
+   }else{
+    alert(p.path.endsWith("/drafts/discard")?"Черновик удалён":"Сохранено");
+    if(p.after&&continued)await p.after();
+   }
+  }
  }catch{if(p.issuing){tab="home";page=1}app.replaceChildren(panel(text("Операция сохранена. Не повторяйте её."),button("Обновить список",()=>run(load))))}
 }
 function renderPending(){app.replaceChildren(panel(el("h2",{},"Результат операции неизвестен"),text("Ответ сервера потерян. Не создавайте новую операцию. Повтор проверки отправит тот же запрос без дублирования."),button("Повторить тот же запрос",()=>run(sendPending),true),text("Если закрыть приложение, сначала проверьте список операций после нового входа.")))}
@@ -887,6 +911,8 @@ function settingsHomeVerified(){
  if(!org)return;
  settingsMode="root";settingsOrigin=null;
  const own=[settingsRow("Реквизиты организации","Название, ИНН, банковские данные","bank",settingsChild(()=>goto("profile"))),
+  org.role==="owner"&&orgDemo===false?settingsRow("Печатные формы","Размер и расположение печати и подписи","stamp",settingsChild(()=>run(()=>printLayoutScreen()))):null,
+  directoryImportAllowed()?settingsRow("Импорт номенклатуры","Из 1С · XLS / XLSX / CSV","box",settingsChild(directoryImportScreen)):null,
   canManageWorkspace(workspaceId)?settingsRow("Сотрудники и доступ","Роли и приглашения","people",settingsWorkspaceAction(()=>workspaceMembers(workspaceId))):null,
   workspacesEnabled()?settingsRow("Организации и аккаунт","Создать организацию, сменить аккаунт","plus",settingsChild(settingsOrgVerified)):null];
  const personal=[apKey(user?.actor)?settingsRow("Оформление","Тема, цвет, фон и размер текста","palette",settingsChild(apOpen)):null,
@@ -1050,15 +1076,16 @@ function render(){
  resetEditor();const content=ensureShell(),data=snapshot;syncShell();
  if(tab==="realizations"){renderRealizations(content,data);return}
  if(tab==="home"){renderJournal(content,data);return}
- const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():tab==="statement-documents"?newStatementAction():canWrite()&&tab!=="profile"?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
+ const head=HEADS[tab]||"Счёт",action=["invoices","drafts"].includes(tab)?newInvoiceAction():tab==="statement-documents"?newStatementAction():canWrite()&&tab!=="profile"&&!catalogPendingMode()?pageAction(({invoices:"Новый счёт",drafts:"Новый счёт",buyers:"Добавить контрагента",catalog:"Добавить позицию"})[tab],()=>run(async()=>{if(["invoices","drafts"].includes(tab))await invoiceForm();else if(tab==="buyers")await buyerForm();else catalogForm()})):null;
  content.replaceChildren(header(head,["invoices","drafts"].includes(tab)?documentCount(data.count)+" · "+monthLabel(month):"",action));
  if(tab==="profile"){settingsMode="child";subView=true;syncShell();const pp=profilePanel(data);content.replaceChildren(header(head,"",linkButton("К настройкам",backToList,"back")),pp);let changed=false;for(const f of pp.querySelectorAll("form,.print-images-panel")){f.addEventListener("input",()=>{changed=true});f.addEventListener("change",()=>{changed=true})}activeDirty=()=>changed;return}
  if(["invoices","drafts"].includes(tab)){content.append(...[readinessWarning(),invoiceToolbar(),invoiceRows(data),renderPager(data)].filter(Boolean));return}
+ if(tab==="catalog"){content.append(catalogImportToolbar(data));if(catalogPendingMode()){content.append(renderCatalogPending(data),renderPager(data));return}}
  const list=panel();
  if(tab==="buyers"&&canWrite())content.append(el("p",{class:"mini-count inn-list-hint"},"Добавьте контрагента или откройте его карточку, чтобы найти реквизиты по ИНН."));
  if(!data.rows.length)list.append(el("div",{class:"mini-empty"},icon("doc"),el("b",{},"Пока нет записей")));
  for(const r of data.rows){
-  if(tab==="buyers")list.append(el("button",{type:"button",class:"record-row","aria-label":r.name,click:()=>actionMenu(r.name,[["Сверка",()=>run(()=>statementForm(r)),"balance"],...(canWrite()?[["Изменить",()=>run(async()=>buyerForm(r)),"doc"]]:[])])},el("div",{},el("b",{},r.name),text(r.archived?"Архив":r.details?.inn||"")),icon("right")));
+  if(tab==="buyers")list.append(el("button",{type:"button",class:"record-row","aria-label":r.name,click:()=>actionMenu(r.name,[["Договоры",()=>run(()=>partyContracts(r)),"doc"],["Сверка",()=>run(()=>statementForm(r)),"balance"],...(canWrite()?[["Изменить",()=>run(async()=>buyerForm(r)),"doc"]]:[])])},el("div",{},el("b",{},r.name),text(r.archived?"Архив":r.details?.inn||"")),icon("right")));
   else if(tab==="catalog")list.append(el(canWrite()?"button":"div",{type:canWrite()?"button":null,class:"record-row",click:canWrite()?()=>run(async()=>catalogForm(r)):null},el("div",{},el("b",{},r.name),text(r.unit+" · "+(r.archived?"Архив":r.code))),el("b",{class:"mini-amount"},displayMoney(r.price)),canWrite()?icon("right"):null));
   else if(tab==="statement-documents")list.append(el("button",{type:"button",class:"record-row",click:()=>run(()=>savedStatement(r.id))},el("div",{},el("b",{},"Акт № "+r.number+" · "+r.buyer),text(r.from+" — "+r.to)),el("b",{class:"mini-amount"},displayMoney(r.end)),icon("right")))
  }
@@ -1127,6 +1154,73 @@ async function preparePrintImage(file){
   }
   throw Error("Слишком сложное изображение. Уменьшите файл до 80 КБ.")
  }finally{image.close()}
+}
+async function printLayoutScreen(initial="invoice"){
+ if(org?.role!=="owner"||orgDemo!==false||!snapshot)return;
+ const scope={actor:user.actor,id:org.id,revision:snapshot.revision,appearance:user.appearance_scope};
+ const same=()=>user?.actor===scope.actor&&user?.appearance_scope===scope.appearance&&org?.id===scope.id&&org.role==="owner"&&snapshot?.revision===scope.revision&&org.revision===scope.revision&&!document.hidden;
+ if(!await session()||!same())throw new ApiError(409,"revision_conflict");
+ const state=await api(base()+"print-layouts","GET",null,null,scope.actor);
+ if(!same()||state.revision!==scope.revision||state.issuance_enabled!==true)throw new ApiError(409,"revision_conflict");
+ const names={invoice:"Счёт","act-copy":"Акт","upd2-copy":"УПД"};
+ const keys=["x","y","w","h"], labels={x:"X, мм",y:"Y, мм",w:"Ширина, мм",h:"Высота, мм"};
+ const elementNames={stamp:"Печать",signature:"Подпись"};
+ let chosen=initial in names?initial:"invoice",kind="stamp",zoom=100,data=null,changed=false;
+ const host=el("section",{class:"layout-designer"}), paperArea=el("div",{class:"layout-paper-area"}), tools=el("section",{class:"panel layout-tools"}), error=el("p",{class:"layout-validation",role:"status","aria-live":"polite"});
+ const selector=choice("form",Object.entries(names),chosen);
+ const chooseKind=el("div",{class:"layout-elements"}), fields=el("div",{class:"layout-fields"}), zoomLabel=el("span",{},"100%");
+ const label=el("p",{class:"layout-note"},"Настройки формы действуют только для явно выбранных новых изображений при подготовке документа. Ранее оформленные документы не изменяются. Образцы графические, не электронные подписи.");
+ const paper=el("div",{class:"layout-paper","aria-label":"Синтетический лист A4"}), sampleHeader=el("div",{class:"layout-paper-header"}), graphicRegion=el("div",{class:"layout-region"}), boxes={};
+ paper.append(sampleHeader,graphicRegion,el("div",{class:"layout-paper-footer"},"Графические образцы · не электронные подписи"));
+ paperArea.append(paper);
+ const validData=(value)=>{
+  const region=state.forms[chosen].region,[rx,ry,rw,rh]=region;
+  for(const name of ["stamp","signature"]){const {x,y,w,h}=value[name];if(![x,y,w,h].every(Number.isSafeInteger)||w<50||h<50||x<rx||y<ry||x+w>rx+rw||y+h>ry+rh)return false}
+  const a=value.stamp,b=value.signature;return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;
+ };
+ const drawRect=(n,r)=>{const [w,h]=state.forms[chosen].page;n.style.left=100*r.x/w+"%";n.style.top=100*r.y/h+"%";n.style.width=100*r.w/w+"%";n.style.height=100*r.h/h+"%";};
+ function draw(){
+  const cfg=state.forms[chosen],[pw,ph]=cfg.page,[x,y,w,h]=cfg.region;
+  paper.style.aspectRatio=pw+"/"+ph;paper.style.width=zoom+"%";
+  sampleHeader.replaceChildren(el("b",{},names[chosen]+" · образец расположения"),el("span",{},"ОБРАЗЕЦ · НЕ ДЛЯ ОПЛАТЫ · НЕ ПОДПИСАН"),el("small",{},"Отдельный графический лист"));
+  drawRect(graphicRegion,{x,y,w,h});
+  const ok=validData(data);
+  for(const name of Object.keys(boxes)){if(ok)drawRect(boxes[name],data[name]);boxes[name].classList.toggle("selected",name===kind)}
+  error.textContent=ok?"":"Изображения должны быть внутри выделенной области и не пересекаться.";
+  save.disabled=!ok;preview.disabled=!ok;zoomLabel.textContent=zoom+"%";
+ }
+ function editFields(){
+  fields.replaceChildren(...keys.map(k=>{
+   const n=el("input",{type:"number",inputmode:"decimal",min:0,max:300,step:.1,value:(data[kind][k]/10).toFixed(1),required:true,"aria-label":elementNames[kind]+" "+labels[k]});
+   n.addEventListener("input",()=>{const v=n.value.trim();data[kind][k]=/^\d+(?:\.\d)?$/.test(v)&&v.length<7?Math.round(Number(v)*10):NaN;changed=true;draw()});
+   return field(labels[k],n);
+  }));
+  chooseKind.replaceChildren(...Object.entries(elementNames).map(([k,v])=>el("button",{type:"button",class:"btn "+(kind===k?"primary":"soft"),"aria-pressed":kind===k,click:()=>{kind=k;editFields();draw()}},v)));
+ }
+ function selectForm(value){
+  chosen=value;selector.value=value;data=JSON.parse(JSON.stringify(state.forms[value].payload));changed=false;kind="stamp";editFields();draw();
+ }
+ for(const name of Object.keys(elementNames)){
+  const mark=el("div",{class:"layout-mark layout-mark-"+name,role:"button",tabindex:0,"aria-label":"Переместить "+elementNames[name]},el("span",{},elementNames[name]),el("i",{class:"layout-handle","aria-hidden":"true"}));
+  boxes[name]=mark;paper.append(mark);
+  mark.addEventListener("keydown",ev=>{if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(ev.key))return;ev.preventDefault();const delta={ArrowUp:[0,-10],ArrowDown:[0,10],ArrowLeft:[-10,0],ArrowRight:[10,0]}[ev.key];kind=name;const next={...data[name],x:data[name].x+delta[0],y:data[name].y+delta[1]},value={...data,[name]:next};if(validData(value)){data=value;changed=true;editFields();draw()}});
+  mark.addEventListener("pointerdown",ev=>{
+   if(ev.button!==0||busy||!same())return;ev.preventDefault();kind=name;editFields();draw();
+   const resize=ev.target.classList.contains("layout-handle"),start={...data[name]},rect=paper.getBoundingClientRect(),[pw,ph]=state.forms[chosen].page,x0=ev.clientX,y0=ev.clientY,id=ev.pointerId;
+   mark.setPointerCapture(id);
+   const move=e=>{if(e.pointerId!==id||!same())return;const dx=Math.round((e.clientX-x0)*pw/rect.width),dy=Math.round((e.clientY-y0)*ph/rect.height);
+    const next=resize?{...start,w:start.w+dx,h:start.h+dy}:{...start,x:start.x+dx,y:start.y+dy};const value={...data,[name]:next};if(validData(value)){data=value;changed=true;editFields();draw()}};
+   const end=e=>{if(e.pointerId!==id)return;mark.removeEventListener("pointermove",move);mark.removeEventListener("pointerup",end);mark.removeEventListener("pointercancel",end)};
+   mark.addEventListener("pointermove",move);mark.addEventListener("pointerup",end);mark.addEventListener("pointercancel",end)
+  });
+ }
+ selector.addEventListener("change",()=>{if(changed&&!window.confirm("Потерять несохранённый макет?")){selector.value=chosen;return}selectForm(selector.value)});
+ const save=button("Сохранить макет",()=>run(async()=>{if(!same()||!validData(data))throw Error("Проверьте макет и обновите данные");await write("print-layouts",{form:chosen,payload:data},scope.revision)}),true);
+ const preview=button("PDF-предпросмотр",()=>run(async()=>{if(!same()||!validData(data))throw Error("Проверьте макет");const q=new URLSearchParams({form:chosen,payload:JSON.stringify(data)});await downloadPDF("print-layouts/preview?"+q,scope.revision,"layout-sample.pdf")}));
+ tools.append(el("h2",{},"Элементы"),chooseKind,fields,error,row(button("Сбросить",()=>{data=JSON.parse(JSON.stringify(state.forms[chosen].default));changed=true;editFields();draw()}),save),preview);
+ const zoomBar=row(button("−",()=>{zoom=Math.max(50,zoom-25);draw()}),zoomLabel,button("+",()=>{zoom=Math.min(175,zoom+25);draw()}));
+ host.append(label,field("Форма",selector),el("div",{class:"layout-columns"},el("section",{class:"panel layout-preview"},zoomBar,paperArea),tools));
+ open("Печатные формы",host,"Конструктор размера и расположения",null,false);activeDirty=()=>changed;selectForm(chosen)
 }
 function printImagesPanel(d,profileDirty){
  const section=el("details",{class:"print-images-panel"},el("summary",{},"Печать и подпись"),text("Изображения для печатного счёта, не электронная подпись. PNG/JPEG до 8 МБ, крупные изображения уменьшаются. Новые изображения не изменяют уже выставленные счета."));
@@ -1251,9 +1345,59 @@ async function lookupBuyer(scope,controls){
   if(buyerLookupCurrent(scope))alert(lookupFailure(e))
  }
 }
+function contractTabs(r,selected){
+ const switchTo=(which)=>{if(!navigationAllowed()||!mayLeave())return;run(()=>which==="contracts"?partyContracts(r):which==="details"?buyerForm(r):partyDocuments(r))};
+ return el("div",{class:"panel contract-tabs",role:"group","aria-label":"Карточка контрагента"},[["details","Реквизиты"],["contracts","Договоры"],["documents","Документы"]].map(([key,label])=>el("button",{type:"button",class:key===selected?"on":"","aria-pressed":String(key===selected),click:()=>switchTo(key)},label)));
+}
+function partyDocuments(r){
+ tab="home";page=1;Object.assign(journalState(),{party:r.id,register:"invoices",from:"",to:"",q:"",missing:false});return load();
+}
+function contractHeading(c){return (c.number.toLowerCase()==="б/н"?"б/н":"№ "+c.number)+" от "+shortDate(c.date)}
+function contractPath(party){return "parties/"+encodeURIComponent(party)+"/contracts"}
+// An obsolete picker/editor callback is not a permission or revision change.
+// Recheck the UI identity after every await before allowing realHide().
+async function readContractData(scope,path,live){
+ if(!live()||!currentDocumentScope(scope))return null;
+ let result;
+ try{result=await api("orgs/"+scope.id+"/"+path,"GET",null,null,scope.actor)}
+ catch(e){if(live()&&currentDocumentScope(scope)&&[403,404].includes(e.status))realHide();throw e}
+ if(!live()||!currentDocumentScope(scope))return null;
+ if(!await session()||!live())return null;
+ if(!currentDocumentScope(scope)||result.revision!==scope.revision){if(!document.hidden&&!foregroundCheck&&!foregroundGate)realHide();return null}
+ return result
+}
+function contractRow(c,select,chosen=false){
+ return el("button",{type:"button",class:"contract-row"+(chosen?" selected":""),click:select},el("span",{class:"contract-row-copy"},el("strong",{},contractHeading(c)),el("span",{},c.name)),c.preferred?chip("Основной","green"):c.archived?chip("В архиве","neutral"):null,icon(chosen?"check":"right"));
+}
+async function partyContracts(r,pg=1){
+ const s=realScope(),root=el("div",{class:"contract-card"}),live=()=>root.isConnected,current=()=>currentDocumentScope(s)&&live();
+ open(r.name,root,"Контрагенты / Карточка");
+ root.append(contractTabs(r,"contracts"),panel(text("Загрузка договоров…")));
+ const data=await readContractData(s,contractPath(r.id)+"?page="+pg,live);
+ if(!data||!current()||data.party!==r.id)return;
+ const active=await readContractData(s,contractPath(r.id)+"?active=1&page=1",live);
+ if(!active||!current()||active.party!==r.id)return;
+ const writable=canWrite()&&!data.archived,activeRows=data.rows.filter(c=>!c.archived),archivedRows=data.rows.filter(c=>c.archived);
+ const edit=c=>{
+  if(!navigationAllowed()||!current())return;
+  if(!writable)return;
+  let dialog;const preferred=el("input",{type:"checkbox",name:"preferred"});preferred.checked=!!c?.preferred;
+  const save=(details)=>run(async()=>{if(!current()||!canWrite()||!await session()||!current())return;await write(contractPath(r.id),{contract:c?.id||null,details},s.revision,()=>partyContracts(r,pg));});
+  const f=el("form",{class:"mini-form",submit:e=>{e.preventDefault();if(!navigationAllowed()||!current()||!f.reportValidity())return;const v=new FormData(f);save({number:v.get("number"),date:v.get("date"),name:v.get("name"),archived:!!c?.archived,preferred:!c?.archived&&preferred.checked})}},fieldText("Номер (или б/н)","number",c?.number||""),field("Дата",input("date",c?.date||dateNow(),"date")),fieldText("Название / предмет","name",c?.name||""),c?.archived?null:field("Основной",preferred),el("button",{type:"submit",class:"btn primary"},"Сохранить"),c?button(c.archived?"Восстановить":"В архив",()=>{if(navigationAllowed()&&window.confirm(c.archived?"Восстановить договор?":"Переместить договор в архив?"))save({number:c.number,date:c.date,name:c.name,archived:!c.archived,preferred:false})}):null,button("Отмена",()=>dialog.close()));
+  f.elements.number.maxLength=60;f.elements.name.maxLength=140;
+  dialog=modal(c?"Договор":"Новый договор",f);
+ };
+ const rows=(items)=>items.map(c=>writable?contractRow(c,()=>edit(c)):el("div",{class:"contract-row"},el("span",{class:"contract-row-copy"},el("strong",{},contractHeading(c)),el("span",{},c.name)),c.preferred?chip("Основной","green"):c.archived?chip("В архиве"):null));
+ const activeCount=data.archived?null:active.count,archivedCount=data.archived?null:data.count-active.count;
+ root.replaceChildren(contractTabs(r,"contracts"),panel(el("div",{class:"contract-heading"},el("h2",{},"Договоры"),writable?primary("Добавить",()=>edit(null)):null),
+  text("Действующие"+(activeCount===null?"":" · "+activeCount)),...rows(activeRows),!activeRows.length?text("На этой странице нет действующих договоров."):null,
+  expandable("Архив"+(archivedCount===null?"":" · "+archivedCount),null,el("div",{},...rows(archivedRows),!archivedRows.length?text("На этой странице нет архивных договоров."):null),true,"contract-archive"),
+  data.count>100?row(pg>1?button("Назад",()=>run(()=>partyContracts(r,pg-1))):null,text("Страница "+pg+" из "+Math.ceil(data.count/100)),pg*100<data.count?button("Далее",()=>run(()=>partyContracts(r,pg+1))):null):null,
+  text("Основной договор предлагается в новом счёте. Ранее выставленные документы не изменяются.")));
+}
 async function buyerForm(r){
- if(!canWrite())return;
- const fields={name:"Название",inn:"ИНН",kpp:"КПП",address:"Адрес",phone:"Телефон",email:"Почта",contract:"Договор"};
+ if(!canWrite()){if(r)open(r.name,el("div",{},contractTabs(r,"details"),panel(...Object.entries(r.details||{}).map(([k,v])=>v?text(({name:"Название",inn:"ИНН",kpp:"КПП",address:"Адрес",phone:"Телефон",email:"Почта",contract:"Прежняя запись договора"})[k]+": "+v):null))),"Контрагенты / Карточка");return;}
+ const fields={name:"Название",inn:"ИНН",kpp:"КПП",address:"Адрес",phone:"Телефон",email:"Почта",contract:"Прежняя запись договора"};
  const controls=Object.fromEntries(Object.keys(fields).map(k=>{
   const n=input(k,r?.details?.[k]||(k==="name"?r?.name||"": ""));
   n.required=k==="name";
@@ -1262,7 +1406,7 @@ async function buyerForm(r){
  }));
  const innSlot=el("div",{class:"inn-lookup-field"},field(fields.inn,controls.inn));
  const formNode=form(Object.keys(fields).map(k=>k==="inn"?innSlot:field(fields[k],controls[k])),f=>write("buyers",{party:r?.id||null,details:Object.fromEntries(Object.keys(fields).map(k=>[k,f.get(k)]))}));
- open(r?"Контрагент":"Новый контрагент",panel(formNode,r?button(r.archived?"Восстановить":"В архив",()=>{if(!mayLeave())return;run(()=>write("buyers/archive",{party:r.id,archived:!r.archived}))}):null));
+ open(r?r.name:"Новый контрагент",el("div",{},r?contractTabs(r,"details"):null,panel(formNode,r?button(r.archived?"Восстановить":"В архив",()=>{if(!mayLeave())return;run(()=>write("buyers/archive",{party:r.id,archived:!r.archived}))}):null)),r?"Контрагенты / Карточка":"");
  const helper=el("div",{class:"inn-lookup-helper","aria-live":"polite"});
  if(!lookupRoleAllowed()){
   if(canWrite())innSlot.append(el("small",{class:"inn-lookup-helper"},orgDemo===true?"Поиск по ИНН доступен только в рабочей организации.":"Для поиска по ИНН настройте реквизиты рабочей организации."));
@@ -1301,6 +1445,197 @@ async function buyerForm(r){
   }
  }
  await checkCapability();
+}
+
+// 1C source import. File bytes and signed preview stay in this screen's memory;
+// neither a file selection nor a local header suggestion performs an upload.
+function directoryImportAllowed(){return !!user?.actor&&!!org&&org.role==="owner"&&(!workspacesEnabled()||canManageWorkspace(org.workspace_id))}
+const directoryScope=()=>({actor:user?.actor,appearance:user?.appearance_scope,id:org?.id,role:org?.role,workspace:org?.workspace_id});
+function directoryIdentityCurrent(s){return !!s?.actor&&user?.actor===s.actor&&user?.appearance_scope===s.appearance&&org?.id===s.id&&org?.role===s.role&&org?.workspace_id===s.workspace}
+function directoryVisible(){return !document.hidden&&!app.hidden&&!foregroundCheck&&!foregroundGate}
+function directoryScopeCurrent(s,node=null){return directoryIdentityCurrent(s)&&(!node||(node.isConnected&&app.contains(node)))&&directoryVisible()}
+function directoryScopeLost(s,node=null,owner=false){
+ // Session refresh may replace identity/privileges. Never leave that person's
+ // old upload/form visible merely because the caller aborted an async result.
+ if(user&&(!node||(node.isConnected&&app.contains(node)))&&(!directoryIdentityCurrent(s)||(owner&&!directoryImportAllowed()))){snapshot=null;resetEditor();chooseOrg();alert("Доступ к организации изменился.")}
+}
+async function directoryRaw(path,bytes,optionsText,actor,extra={}){
+ const headers={Accept:"application/json","Content-Type":"application/octet-stream","X-CSRFToken":csrf(),"X-Mini-Actor":actor,"X-Mini-Import-Options":optionsText,...extra};
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+ try{
+  const r=await fetch("/api/v1/"+path,{method:"POST",headers,credentials:"same-origin",cache:"no-store",redirect:"error",body:bytes,signal:controller.signal});
+  let data;try{data=await r.json()}catch{throw new ApiError(r.status,"invalid_response")}
+  if(!r.ok)throw new ApiError(r.status,data.error||"request_failed");return data
+ }finally{clearTimeout(timer)}
+}
+async function sendImportRawPending(p){
+ const u=p.importUpload;
+ if(!await session()||pending!==p)throw new ApiError(401,"account_changed");
+ if(!directoryIdentityCurrent(u.scope)||!directoryImportAllowed()){directoryScopeLost(u.scope,null,true);throw new ApiError(403,"forbidden")}
+ // Before the first dispatch, the preview must still be current. An uncertain
+ // replay deliberately omits this client check: the server checks the original
+ // key and payload before checking current revision and returns the receipt.
+ if(!p.uncertain&&org.revision!==u.revision)throw new ApiError(409,"revision_conflict");
+ if(!directoryVisible())throw Error("Откройте приложение для повторной проверки");
+ const result=await directoryRaw(p.path,u.bytes,u.optionsText,p.actor,{"Idempotency-Key":p.key,"X-Mini-Import-Preview":u.token,"X-Mini-Import-Skip-Confirmed":u.skip,"X-Mini-Expected-Revision":String(u.revision),"X-Mini-Import-New-Count":String(u.count)});
+ if(result?.kind!=="catalog_1c_pending"||result.source_key!==u.sourceKey||result.created!==u.count||!Number.isSafeInteger(result.revision)||result.revision!==u.revision+1)throw new ApiError(200,"invalid_response");
+ return result
+}
+async function sendCatalogSourcePending(p){
+ // A retained edit contains user data. Check fresh access before dispatch,
+ // including retries. Only replay's revision check is deliberately omitted.
+ if(!await session()||pending!==p)throw new ApiError(401,"account_changed");
+ if(!directoryIdentityCurrent(p.catalogSource)||!canWrite()){directoryScopeLost(p.catalogSource);throw new ApiError(403,"forbidden")}
+ if(!p.uncertain&&org.revision!==p.body.expected_revision)throw new ApiError(409,"revision_conflict");
+ if(!directoryVisible())throw Error("Откройте приложение для повторной проверки");
+ const result=await api(p.path,"POST",p.body,p.key,p.actor);
+ const archive=p.path.endsWith("/archive"),body=p.body;
+ const base=result&&result.id===body.entry&&Number.isSafeInteger(result.revision)&&result.revision===body.expected_revision+1;
+ const valid=archive?base&&result.archived===body.archived&&result.catalog_item===null:base&&result.archived===false&&(body.complete===true?uuidLike(result.catalog_item):result.catalog_item===null)&&result.details&&Object.keys(result.details).length===5&&["name","unit","code","price","kind"].every(k=>result.details[k]===body.details[k]);
+ if(!valid)throw new ApiError(200,"invalid_response");return result
+}
+const DIRECTORY_SCHEMA=Object.freeze({name:"Наименование",source_uuid:"Уникальный идентификатор номенклатуры",article:"Артикул",unit:"Единица измерения"});
+const DIRECTORY_STATUS=Object.freeze({ready_pending:"Новая позиция",unchanged_skip:"Уже импортирована",existing_conflict:"Данные ID изменились",archived_conflict:"Позиция в архиве",ambiguous_existing:"Возможно совпадение",duplicate_in_file:"Дубликат ID",error:"Ошибка строки"});
+const DIRECTORY_ERROR=Object.freeze({import_1c_header:"Проверьте соответствие четырёх заголовков и номера столбцов.",import_mapping:"Укажите четыре разных столбца.",import_options:"Проверьте настройки файла и источник.",import_file_size:"Размер файла должен быть до 2 МБ.",import_unsupported_format:"Выберите XLS, XLSX или CSV.",import_xls_unsupported:"Формат XLS не соответствует защищённой выгрузке 1С. Сохраните как XLSX или CSV.",revision_conflict:"Данные изменились. Выполните предпросмотр заново.",import_preview_invalid:"Подтверждение устарело. Выполните предпросмотр заново.",import_preview_changed:"Результат изменился. Выполните предпросмотр заново.",import_access_changed:"Доступ изменился. Откройте настройки заново.",import_invalid_format:"Не удалось прочитать файл. Проверьте формат XLS/XLSX/CSV.",import_csv_settings:"Проверьте кодировку и разделитель CSV.",import_row_limit:"До 1000 строк за один импорт.",import_source_key:"Выберите источник 1С.",invalid_source_uuid:"Некорректный ID 1С.",name_required:"Нет наименования.",unit_required:"Нет единицы измерения.",formula_like_text:"Недопустимый формат поля."});
+// Only the first logical CSV row, exact known headings. Quoted cells and
+// escaped quotes supported; no silent inference of unknown column names.
+function directoryCsvHeader(s,sep){
+ let out=[],field="",quoted=false,after=false;
+ for(let i=0;i<Math.min(s.length,4096);i++){
+  const c=s[i];
+  if(quoted){if(c==='"'){if(s[i+1]==='"'){field+='"';i++}else{quoted=false;after=true}}else field+=c;continue}
+  if(c===sep){out.push(field.trim());field="";after=false;if(out.length>=48)return null;continue}
+  if(c==='\r'||c==='\n'){out.push(field.trim());return out}if(after)return null;
+  if(c==='"'){if(field)return null;quoted=true}else field+=c
+ }
+ return !quoted&&s.length<=4096?[...out,field.trim()]:null
+}
+function directoryCsvMap(s,sep){const h=directoryCsvHeader(s.replace(/^\uFEFF/,""),sep);if(!h)return null;const pairs=Object.entries(DIRECTORY_SCHEMA).map(([k,v])=>[k,h.indexOf(v)]);return pairs.every(([k,i])=>i>=0&&h.filter(x=>x===DIRECTORY_SCHEMA[k]).length===1)?Object.fromEntries(pairs):null}
+function directoryOptions(file,sourceKey,policy,encoding,separator,columns){
+ const name=typeof file?.name==="string"?file.name.toLowerCase():"",format=name.endsWith(".xlsx")?"xlsx":name.endsWith(".csv")?"csv":name.endsWith(".xls")?"xls":null;
+ if(!format)throw Error("Выберите XLS, XLSX или CSV.");
+ if(!Number.isSafeInteger(file.size)||file.size<1||file.size>2*1024*1024)throw Error("Файл должен быть от 1 байта до 2 МБ");
+ if(typeof sourceKey!=="string"||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(sourceKey))throw Error("Выберите источник 1С (латинский код источника)");
+ if(!["skip","create"].includes(policy))throw Error("Выберите действие для совпадающих позиций");
+ const keys=Object.keys(DIRECTORY_SCHEMA),mapping=Object.fromEntries(keys.map(k=>[k,Number(columns[k])]));
+ if(keys.some(k=>typeof columns[k]!=="string"||!/^(?:0|[1-9][0-9]?)$/.test(columns[k]))||Object.values(mapping).some(x=>!Number.isInteger(x)||x<0||x>=48)||new Set(Object.values(mapping)).size!==4)throw Error("Укажите четыре разных столбца");
+ if(format==="xls"&&keys.some((k,i)=>mapping[k]!==i))throw Error("Для XLS порядок четырёх столбцов фиксирован");
+ if(format==="csv"&&(!["utf-8-sig","cp1251"].includes(encoding)||![";",",","\t"].includes(separator)))throw Error("Проверьте настройки CSV");
+ return {kind:"catalog_1c_pending",format,mapping,header:1,sheet:0,encoding:format==="csv"?encoding:"",separator:format==="csv"?separator:"",source_key:sourceKey,ambiguous_policy:policy}
+}
+function directoryReviewValid(p,scope,options,revision){
+ const count=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000,known=k=>Object.prototype.hasOwnProperty.call(DIRECTORY_STATUS,k);
+ if(!p||p.organization!==scope.id||p.kind!=="catalog_1c_pending"||p.source_key!==options.source_key||p.ambiguous_policy!==options.ambiguous_policy||!Object.entries(DIRECTORY_SCHEMA).every(([k,v])=>p.header?.[k]===v)||!Number.isSafeInteger(p.revision)||p.revision!==revision||!Array.isArray(p.rows)||p.rows.length>1000||!count(p.new_count)||!count(p.skip_review_count)||typeof p.preview_token!=="string"||p.preview_token.length<1||p.preview_token.length>4096||!/^[-A-Za-z0-9_.:]+$/.test(p.preview_token)||typeof p.organization_name!=="string"||!p.counts||Array.isArray(p.counts)||typeof p.counts!=="object")return false;
+ const calculated={};let skips=0,last=1;
+ for(const row of p.rows){
+  if(!row||!Number.isSafeInteger(row.row)||row.row<=last||row.row>1020||!known(row.status))return false;last=row.row;
+  calculated[row.status]=(calculated[row.status]||0)+1;
+  if(!["ready_pending","unchanged_skip"].includes(row.status))skips++;
+  if(row.status!=="error"&&(!row.data||!uuidLike(row.data.source_uuid)||typeof row.data.name!=="string"||typeof row.data.unit!=="string"||typeof row.data.article!=="string"))return false;
+ }
+ return (calculated.ready_pending||0)===p.new_count&&skips===p.skip_review_count&&Object.entries(p.counts).every(([k,n])=>known(k)&&count(n)&&n>0&&calculated[k]===n)&&Object.keys(p.counts).length===Object.keys(calculated).length
+}
+function directoryImportScreen(){
+ if(!directoryImportAllowed())return;
+ const scope=directoryScope(),root=el("section",{class:"catalog-import-screen"}),feedback=el("p",{class:"catalog-import-feedback",role:"status","aria-live":"polite"}),output=el("div",{class:"catalog-import-preview"});
+ const file=el("input",{type:"file",accept:".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"}),source=choice("source_key",[["","Выберите источник"],["1c-desktop-main","Рабочая 1С"],["other","Другой источник"]],""),customSource=el("input",{name:"custom_source",maxlength:64,placeholder:"Код на латинице"}),encoding=choice("encoding",[["utf-8-sig","UTF-8"],["cp1251","Windows-1251"]],"utf-8-sig"),sep=choice("separator",[[";","Точка с запятой"],[",","Запятая"],["\t","Табуляция"]],";"),policy=choice("ambiguous_policy",[["skip","Пропустить строку"],["create","Создать отдельно"]],"skip");
+ const customSlot=el("div",{hidden:true},field("Код другого источника",customSource)),csv=el("div",{class:"mini-fields catalog-import-csv",hidden:true},field("Кодировка CSV",encoding),field("Разделитель CSV",sep));
+ const keys=Object.keys(DIRECTORY_SCHEMA),cols=Object.fromEntries(keys.map((k,i)=>[k,choice(k,Array.from({length:48},(_,j)=>[String(j),"Столбец "+(j+1)]),String(i))]));
+ let preview=null,sequence=0;
+ const current=()=>directoryScopeCurrent(scope,root)&&settingsMode==="child"&&directoryImportAllowed();
+ function invalidate(){sequence++;preview=null;output.replaceChildren();feedback.textContent="";}
+ function discard(){if(!navigationAllowed())return;file.value="";invalidate();settingsNavigation()}
+ function options(f=file.files?.[0]){return directoryOptions(f,source.value==="other"?customSource.value:source.value,policy.value,encoding.value,sep.value,Object.fromEntries(keys.map(k=>[k,cols[k].value])))}
+ async function suggestCsv(){const f=file.files?.[0],seq=sequence;csv.hidden=!f?.name.toLowerCase().endsWith(".csv");if(csv.hidden||!f||!f.size||f.size>2*1024*1024)return;
+  try{const bytes=await f.slice(0,16384).arrayBuffer();const s=new TextDecoder(encoding.value==="cp1251"?"windows-1251":"utf-8",{fatal:true}).decode(bytes,{stream:true});const mapping=directoryCsvMap(s,sep.value);
+   if(sequence!==seq||file.files?.[0]!==f||!current())return;if(mapping)for(const k of keys)cols[k].value=String(mapping[k]);feedback.textContent=mapping?"Заголовки CSV сопоставлены. Проверьте столбцы.":"Проверьте кодировку, разделитель и столбцы вручную."
+  }catch{if(sequence===seq&&current())feedback.textContent="Не удалось определить заголовки CSV. Проверьте настройки."}}
+ file.addEventListener("change",()=>{invalidate();const f=file.files?.[0],isXls=!!f?.name.toLowerCase().endsWith(".xls");for(const [i,k] of keys.entries()){cols[k].value=String(i);cols[k].disabled=isXls}csv.hidden=true;if(isXls)feedback.textContent="Порядок столбцов XLS фиксирован. Идентификаторы 1С сохраняются.";else void suggestCsv()});
+ for(const c of [encoding,sep])c.addEventListener("change",()=>{invalidate();void suggestCsv()});
+ source.addEventListener("change",()=>{invalidate();customSlot.hidden=source.value!=="other"});customSource.addEventListener("input",invalidate);
+ for(const c of [policy,...Object.values(cols)])c.addEventListener("change",invalidate);
+ function renderPreview(p){
+  const ids=new Set(p.rows.map(r=>r.key?.[0]==="source_uuid"?r.key[1]:r.data?.source_uuid).filter(uuidLike));
+  const confirm=el("input",{type:"checkbox"}),commit=button("Импортировать "+p.new_count+" позиций",()=>{if(navigationAllowed())run(()=>commitPreview(p))},true);commit.disabled=!p.new_count||p.skip_review_count>0;
+  confirm.addEventListener("change",()=>{commit.disabled=!p.new_count||p.skip_review_count>0&&!confirm.checked});p.confirm=confirm;
+  const more=el("details",{class:"catalog-import-rows"},el("summary",{},"Строки и результаты проверки ("+p.rows.length+")"),p.rows.map(r=>el("div",{class:"catalog-import-review-row"},el("div",{},el("b",{},"Строка "+r.row+" · "+(r.data?.name||"—")),text((r.data?.unit||"")+(r.duplicate_name?" · Одинаковое название":"")+(r.ambiguous_existing?" · Создаётся отдельно":"")),r.error?text(DIRECTORY_ERROR[r.error]||"Проверьте строку"):null),chip(DIRECTORY_STATUS[r.status],r.status==="ready_pending"?"green":r.status==="unchanged_skip"?"neutral":"amber"))));
+  output.replaceChildren(panel(el("div",{class:"catalog-import-result"},icon("check"),el("b",{},p.rows.length+" строк · "+ids.size+" уникальных ID")),el("p",{},"Организация: "+p.organization_name),el("div",{class:"catalog-import-counts"},Object.entries(p.counts).map(([k,n])=>chip(DIRECTORY_STATUS[k]+" · "+n,k==="ready_pending"?"green":"neutral"))),more,el("p",{class:"catalog-import-caution"},"Тип и цена не заполнены. Позиции нельзя выбрать в счёт, пока оба поля не указаны."),p.rows.some(r=>r.ambiguous_existing)?el("p",{class:"catalog-import-caution"},"Совпадающие позиции будут добавлены отдельно. Уже существующие записи не изменятся."):null,p.skip_review_count?el("label",{class:"catalog-import-check"},confirm,"Подтверждаю пропуск "+p.skip_review_count+" строк после проверки"):null,p.new_count?commit:text("Новых позиций нет. Ничего не импортировано.")))
+ }
+ async function inspect(){
+  invalidate();const seq=sequence,f=file.files?.[0];let opt;try{opt=options(f)}catch(e){feedback.textContent=e.message;return}
+  const optionsText=JSON.stringify(opt);feedback.textContent="Проверяю файл…";
+  try{
+   if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}
+   // Snapshot exact <=2 MiB bytes only after the user deliberately clicked.
+   const bytes=new Blob([await f.arrayBuffer()],{type:"application/octet-stream"});
+   if(!current()||seq!==sequence||file.files?.[0]!==f||bytes.size!==f.size)return;
+   const p=await directoryRaw("orgs/"+scope.id+"/directory-import/preview",bytes,optionsText,scope.actor);
+   if(!current()||seq!==sequence)return;
+   if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}
+   if(seq!==sequence||file.files?.[0]!==f)return;
+   if(!directoryReviewValid(p,scope,opt,org.revision))throw new ApiError(409,"import_preview_changed");
+   preview={...p,file:f,bytes,options:opt,optionsText};feedback.textContent="Предпросмотр готов. Проверьте результат.";renderPreview(preview)
+  }catch(e){
+   if(!current()||seq!==sequence)return;if(e.status===401)throw e;
+   if([403,404].includes(e.status)){
+    try{if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}}catch{app.hidden=true;apHide();recoveryGate();return}
+   }
+   feedback.textContent=DIRECTORY_ERROR[e.code]||"Не удалось проверить файл. Измените настройки или повторите."
+  }
+ }
+ async function commitPreview(p){
+  if(preview!==p||!p.new_count||p.skip_review_count&&!p.confirm.checked||file.files?.[0]!==p.file)return;
+  if(JSON.stringify(options())!==p.optionsText)return;
+  if(!await session())return;if(!current()){directoryScopeLost(scope,root,true);return}
+  if(preview!==p||file.files?.[0]!==p.file||JSON.stringify(options())!==p.optionsText)return;
+  if(org.revision!==p.revision){invalidate();feedback.textContent=DIRECTORY_ERROR.revision_conflict;return}
+  if(pending)return;
+  pending={path:"orgs/"+scope.id+"/directory-import/commit",key:crypto.randomUUID(),actor:scope.actor,orgId:scope.id,issuing:false,importUpload:{scope,bytes:p.bytes,optionsText:p.optionsText,sourceKey:p.options.source_key,token:p.preview_token,skip:p.skip_review_count?"yes":"no",revision:p.revision,count:p.new_count,reject:()=>{if(current()){invalidate();feedback.textContent="Импорт не подтверждён. Повторите предпросмотр."}}}};
+  await sendPending()
+ }
+ root.append(panel(el("h2",{},"Файл Excel"),field("Источник 1С",source),customSlot,field("Файл XLS, XLSX или CSV",file),text("До 2 МБ и 1000 строк. XLS — только стандартная выгрузка 1С из четырёх столбцов. Файл отправляется только по кнопке проверки."),csv,el("h2",{},"Сопоставление полей"),text("Первый лист · первая строка заголовков. Для XLS порядок фиксирован; для XLSX и CSV можно изменить."),el("div",{class:"catalog-import-mapping"},keys.map(k=>field(DIRECTORY_SCHEMA[k],cols[k]))),field("Возможные совпадения",policy),text("При совпадении можно пропустить строку или создать отдельную позицию. Существующие позиции не изменятся. Одинаковые названия с разными ID остаются отдельными позициями."),button("Предпросмотр",()=>{if(navigationAllowed())run(inspect)},true),button("Отмена",discard),feedback),output);
+ open("Импорт номенклатуры",root,"Из 1С",null,false);activeDirty=()=>!!file.files?.length
+}
+function catalogPendingMode(){return tab==="catalog"&&["pending","pending-archived"].includes(statusFilter)}
+function catalogImportToolbar(d){
+ const count=Number.isSafeInteger(d.pending_count)?d.pending_count:Number.isSafeInteger(d.catalogPendingCount)?d.catalogPendingCount:null;
+ const tabs=[["all","Все"],["pending","Не заполнено"+(count===null?"":" "+count)],["pending-archived","Архив импорта"]];
+ const where=catalogPendingMode()?statusFilter:"all";
+ return el("div",{class:"catalog-import-toolbar"},el("div",{class:"mini-tabs catalog-import-tabs",role:"group","aria-label":"Номенклатура"},tabs.map(([v,label])=>el("button",{type:"button",class:where===v?"on":"","aria-pressed":String(where===v),click:()=>{if(!navigationAllowed()||!mayLeave())return;statusFilter=v;page=1;return run(load)}},label))))
+}
+function pendingCatalogDetails(values){
+ const kind=values.kind||null,amount=String(values.price??"").trim();
+ if(kind!==null&&!["goods","service"].includes(kind))throw Error("Выберите тип");
+ const price=amount===""?null:minor(amount,2);
+ return {name:String(values.name??"").trim(),unit:String(values.unit??"").trim(),code:String(values.code??"").trim(),price,kind}
+}
+function renderCatalogPending(d){
+ const scope={...directoryScope(),revision:d.revision},archived=statusFilter==="pending-archived",root=panel(),dirty=new Set();root.classList.add("catalog-import-pending");
+ const valid=()=>directoryScopeCurrent(scope,root)&&tab==="catalog"&&statusFilter===(archived?"pending-archived":"pending")&&canWrite()&&snapshot?.revision===scope.revision&&org?.revision===scope.revision;
+ async function revalidate(){if(!valid())throw new ApiError(409,"revision_conflict");if(!await session())return false;if(!directoryIdentityCurrent(scope)){directoryScopeLost(scope,root);return false}if(!valid())throw new ApiError(409,"revision_conflict");return true}
+ function alterArchive(r){if(!navigationAllowed()||!valid()||!mayLeave())return;if(!window.confirm(archived?"Восстановить позицию для заполнения?":"Перенести незаполненную позицию в архив?"))return;run(async()=>{if(await revalidate())await write("catalog-import-pending/archive",{entry:r.id,archived:!archived},scope.revision)})}
+ function edit(r){
+  const v=r.details||{},price=el("input",{name:"price",type:"text",inputmode:"decimal",value:v.price===null?"":decimal(v.price,2),placeholder:"Не указана",maxlength:24});
+  const radios=[["","Не указан"],["goods","Товар"],["service","Услуга"]].map(([value,label])=>el("label",{class:"catalog-import-radio"},el("input",{type:"radio",name:"kind",value,checked:(v.kind||"")===value}),label));
+  const kind=el("fieldset",{class:"catalog-import-kind"},el("legend",{},"Тип"),el("div",{class:"catalog-import-options"},radios));
+  const name=field("Наименование",el("input",{name:"name",value:v.name,maxlength:190,required:true})),unit=field("Ед. изм.",el("input",{name:"unit",value:v.unit,maxlength:12,required:true})),code=field("Артикул / код",el("input",{name:"code",value:v.code||"",maxlength:30}));
+  const save=el("button",{type:"submit",name:"save",class:"btn soft"},"Сохранить"),promote=el("button",{type:"submit",name:"complete",class:"btn primary"},"Сохранить и добавить");
+  const editor=el("form",{class:"mini-form catalog-import-edit",submit:e=>{
+   e.preventDefault();if(!navigationAllowed()||!valid())return;
+   const complete=e.submitter?.name==="complete",values=Object.fromEntries(new FormData(e.currentTarget));
+   if([...dirty].some(id=>id!==r.id)&&!window.confirm("Несохранённые изменения в других позициях будут потеряны. Продолжить?"))return;
+   run(async()=>{const details=pendingCatalogDetails(values);if(complete&&(details.price===null||details.kind===null))throw Error("Укажите тип и цену");if(await revalidate())await write("catalog-import-pending",{entry:r.id,details,complete},scope.revision)})
+  }},kind,field("Цена, ₽",price),el("details",{class:"catalog-import-more-fields"},el("summary",{},"Название, единица и артикул"),name,unit,code),text("Пустая цена не равна нулю. Сохраните поля или добавьте позицию в номенклатуру после заполнения типа и цены."),el("div",{class:"catalog-import-editor-actions"},save,promote));
+  function updatePromote(){try{const details=pendingCatalogDetails(Object.fromEntries(new FormData(editor)));promote.disabled=details.kind===null||details.price===null}catch{promote.disabled=true}}
+  const changed=()=>{dirty.add(r.id);updatePromote()};editor.addEventListener("input",changed);editor.addEventListener("change",changed);updatePromote();return editor
+ }
+ root.append(el("div",{class:"catalog-import-pending-head"},el("h2",{},archived?"Архив импорта":"Не заполнено"),text(d.count+" позиций")));
+ if(!d.rows.length)root.append(el("div",{class:"mini-empty"},icon("box"),el("b",{},archived?"Архив пуст":"Нет незаполненных позиций")));
+ for(const r of d.rows){const v=r.details||{},label=v.kind==="goods"?"Товар":v.kind==="service"?"Услуга":"—",tail=el("div",{class:"catalog-import-tail"},el("span",{},"Тип: "+label),el("span",{},"Цена: "+(v.price===null?"—":displayMoney(v.price))),chip(archived?"Архив":r.missing?.length?"Не заполнено":"Готово к добавлению",archived||r.missing?.length?"amber":"green")),body=[el("div",{class:"catalog-import-name"},el("b",{},v.name||r.name),text((v.unit||r.unit)+(v.code?" · "+v.code:""))),tail];
+  if(canWrite()&&!archived){const detail=el("details",{class:"catalog-import-item"},el("summary",{},body,icon("down")));let opened=false;detail.addEventListener("toggle",()=>{if(detail.open&&!opened){opened=true;detail.append(edit(r),button("В архив",()=>alterArchive(r)))}});root.append(detail)}
+  else root.append(el("div",{class:"catalog-import-static"},body,canWrite()&&archived?button("Восстановить",()=>alterArchive(r)):null));
+ }
+ activeDirty=()=>dirty.size>0;return root
 }
 
 function catalogForm(r){open("Номенклатура",panel(form([fieldText("Название","name",r?.name||""),fieldText("Ед. изм.","unit",r?.unit||"шт"),fieldText("Цена, ₽","price",r?(r.price/100).toFixed(2):""),fieldText("Код","code",r?.code||"",false),field("Тип",choice("kind",[["goods","Товар"],["service","Услуга"]],r?.kind))],f=>write("catalog",{item:r?.id||null,details:{name:f.get("name"),unit:f.get("unit"),price:minor(f.get("price"),2),code:f.get("code"),kind:f.get("kind")}})),r?button(r.archived?"Восстановить":"В архив",()=>run(()=>write("catalog/archive",{item:r.id,archived:!r.archived}))):null))}
@@ -1587,6 +1922,24 @@ function invoicePrintCheckbox(current,saved){
  control.addEventListener("change",()=>sync(selection.toggle()));
  return {element:el("div",{class:"invoice-print-choice"},el("label",{class:"invoice-print-check"},control,el("span",{},"Печать и подпись")),hint),selection}
 }
+// Opt-in graphics are never applied silently. Actual server geometry is
+// checked without reserving any persistent number; only explicit confirmation
+// can pass the version/digest/page-mode selection to the issue mutation.
+async function confirmLayoutForIssue(scope,form,assets,documentData,current){
+ if(!Object.keys(assets||{}).length)return {};
+ if(!current(scope))throw new ApiError(409,"revision_conflict");
+ const state=await api("orgs/"+scope.id+"/print-layouts/available","GET",null,null,scope.actor);
+ if(!current(scope)||state.revision!==scope.revision)throw new ApiError(409,"revision_conflict");
+ const layout=state.active_layouts?.[form];if(!layout)return {};
+ const plan=await api("orgs/"+scope.id+"/print-layouts/document-preflight","POST",{form,layout,expected_revision:scope.revision,...documentData},null,scope.actor);
+ if(!current(scope)||plan.revision!==scope.revision||plan.layout!==layout||typeof plan.extra_page!=="boolean"||typeof plan.token!=="string")throw new ApiError(409,"revision_conflict");
+ const pages=plan.pages_by_payment_state?plan.pages_by_payment_state[0]:plan.pages;
+ if(!Number.isSafeInteger(pages)||pages<1)throw Error("Некорректный результат проверки печати");
+ const count=pages+(plan.extra_page?1:0);
+ if(!window.confirm("Применить сохранённый макет печати и подписи? Листов: "+count+". "+(plan.extra_page?"Для изображений нужен отдельный графический лист. ":"")+"Это графические изображения, не электронная подпись. Отмена не создаёт документ."))return null;
+ if(!await session()||!current(scope))throw new ApiError(409,"revision_conflict");
+ return {print_layout:{layout,token:plan.token,extra_page:plan.extra_page}};
+}
 async function invoiceForm(draft,copy=null){
  if(!canWrite())throw Error("У вас нет права редактировать документы");
  if(orgProfileReady!==true)throw Error("Сначала настройте реквизиты организации");
@@ -1602,6 +1955,43 @@ async function invoiceForm(draft,copy=null){
  const buyerSelect=choice("party",[["","Выберите контрагента"],...Array.from(known.values(),x=>[x.id,x.name])],d.party||"");
  let dirty=!!copy,saveButton,issueButton,preview,vatSummary,editor,positionCount,empty,addButton,pickButton;
  const markDirty=()=>{dirty=true;updateButtons()};
+ let selectedContract=null,contractSeq=0,previousBuyer=buyerSelect.value;
+ const contractValue=el("input",{type:"hidden",name:"contract",value:d.contract||""});
+ const contractButton=el("button",{type:"button",class:"contract-choice","aria-label":"Выбрать договор",click:()=>showContracts()},el("span",{},d.contract||"Без договора"),icon("down"));
+ const contractScope=()=>validScope()&&editor?.isConnected&&!document.hidden&&!foregroundCheck&&!foregroundGate;
+ const updateContract=(value,id=null,mark=true)=>{contractValue.value=value;selectedContract=id;contractButton.firstChild.textContent=value||"Без договора";if(mark)markDirty()};
+ function showContracts(){
+  if(!navigationAllowed()||!contractScope()||!buyerSelect.value)return;
+  contractSeq++;
+  const party=buyerSelect.value,scope=realScope(),list=el("div",{class:"contract-picker-list"}),status=text("Загрузка…");let dialog,seq=0;
+  const live=()=>editor?.isConnected&&buyerSelect.value===party&&dialog?.open;
+  const current=()=>live()&&contractScope()&&currentDocumentScope(scope);
+  const pick=(value,id=null)=>{if(!current()||!navigationAllowed())return;contractSeq++;updateContract(value,id);dialog.close()};
+  function manual(){if(!current())return;seq++;const ctl=fieldText("Договор","manual_contract",contractValue.value,false),v=ctl.querySelector("input");v.maxLength=180;list.replaceChildren(ctl,button("Готово",()=>{if(v.reportValidity())pick(v.value.trim())},true));status.textContent="";v.focus()}
+  dialog=modal("Выбрать договор",el("div",{class:"contract-picker"},text(known.get(party)?.name||""),status,list,button("Без договора",()=>pick("")),button("Указать вручную",manual),text("Нажмите на договор — он сразу в счёте."),button("Отмена",()=>dialog.close())));
+  dialog.classList.add("contract-picker-dialog");
+  async function fetchPage(pg){
+   const n=++seq;status.textContent="Загрузка…";list.replaceChildren();
+   try{const response=await readContractData(scope,contractPath(party)+"?active=1&page="+pg,()=>live()&&seq===n);if(!response||!current()||seq!==n||response.party!==party)return;
+    status.textContent=response.rows.length?"":"Нет действующих договоров";
+    const entries=response.rows.map(c=>contractRow(c,()=>pick(c.text,c.id),selectedContract===c.id||(!selectedContract&&contractValue.value===c.text)));if(response.count>100)entries.push(row(pg>1?button("Назад",()=>fetchPage(pg-1)):null,text("Страница "+pg),pg*100<response.count?button("Далее",()=>fetchPage(pg+1)):null));list.replaceChildren(...entries)
+   }catch(e){if(current()&&seq===n)status.textContent="Не удалось загрузить список. Повторите выбор."}
+  }
+  fetchPage(1)
+ }
+ function buyerChanged(){
+  const party=buyerSelect.value;if(party===previousBuyer)return;
+  const first=!previousBuyer&&!draft&&!copy&&!contractValue.value&&contractSeq===0;
+  previousBuyer=party;contractSeq++;updateContract("");contractButton.disabled=!party;markDirty();if(first&&party)offerPreferred()
+ }
+ async function offerPreferred(){
+  if(draft||copy||contractValue.value||!buyerSelect.value)return;
+  const party=buyerSelect.value,scope=realScope(),n=++contractSeq;
+  const live=()=>editor?.isConnected&&buyerSelect.value===party&&contractSeq===n&&!contractValue.value;
+  const current=()=>contractScope()&&live()&&currentDocumentScope(scope);
+  try{const resp=await readContractData(scope,contractPath(party)+"?active=1&page=1",live);if(resp&&current()&&resp.party===party){const c=resp.rows.find(x=>x.preferred);if(c)updateContract(c.text,c.id)}}catch(e){/* directory optional; explicit selection remains available */}
+ }
+ buyerSelect.addEventListener("change",buyerChanged);
  const updateButtons=()=>{if(saveButton)saveButton.setAttribute("aria-disabled",String(!!draft&&!dirty));if(issueButton)issueButton.setAttribute("aria-disabled","false")};
  const selectBuyer=buyer=>{
   if(!buyer||buyer.archived||!validScope()||!editor.isConnected||buyerSelect.value===buyer.id)return;
@@ -1609,7 +1999,7 @@ async function invoiceForm(draft,copy=null){
    known.set(buyer.id,buyer);
    buyerSelect.append(el("option",{value:buyer.id},buyer.name))
   }
-  buyerSelect.value=buyer.id;markDirty()
+  buyerSelect.value=buyer.id;buyerChanged()
  };
  const lines=el("div",{class:"invoice-lines"});let index=0;
  const getField=(block,k)=>block.querySelector("[name='"+k+block.dataset.line+"']");
@@ -1687,7 +2077,7 @@ async function invoiceForm(draft,copy=null){
   el("div",{class:"jr-party"},field("Контрагент",buyerSelect),
    icoButton("Поиск контрагента","search",()=>journalBuyer(selectBuyer,buyerSelect.value))),
   el("div",{class:"invoice-number-date"},number,date),
-  fieldText("Договор","contract",d.contract,false),field("Оплатить до",input("due",d.due,"date")));
+  el("div",{class:"mini-label"},"Договор",contractValue,contractButton),field("Оплатить до",input("due",d.due,"date")));
  metadata.querySelector("[name='number']").placeholder="Авто";
  positionCount=el("span",{class:"invoice-tab-count"},"0");
  addButton=el("button",{type:"button",class:"mini-link jr-add",click:()=>editLine()},icon("plus"),"Добавить позицию");
@@ -1712,15 +2102,18 @@ async function invoiceForm(draft,copy=null){
   printChoice?.element||null,
   expandable([icon("comment"),"Комментарий"],noteSummary,
     el("textarea",{name:"note","aria-label":"Комментарий",rows:"3",maxlength:"500"},d.note||""),!!d.note,"jr-note"));
- function submitInvoice(f,issue){
+ async function submitInvoice(f,issue){
   if(!validScope()||!editor.isConnected)throw new ApiError(409,"revision_conflict");
   if(draft&&!dirty){
    if(!issue){alert("Изменений нет. Можно выставить сохранённый черновик.");return}
    if(!chosen||chosen.archived||buyerSelect.value!==d.party)throw Error("Выберите действующего контрагента");
-   return write("drafts/issue",{draft:draft.id})
+   const plan=await confirmLayoutForIssue(originalScope,"invoice",d.print_assets,{invoice:d,draft:draft.id},()=>validScope()&&editor.isConnected&&!document.hidden&&org.revision===originalScope.revision);
+   if(plan===null)return;
+   return write("drafts/issue",{draft:draft.id,...plan})
   }
   if(!lines.children.length)throw Error("Добавьте хотя бы одну позицию");
   const inv={party:f.get("party"),number:documentNumber(f.get("number")),date:f.get("date"),due:f.get("due"),vat:f.get("vat"),contract:f.get("contract"),note:f.get("note"),lines:[...lines.children].map(c=>{const n=c.dataset.line;return {name:f.get("name"+n),unit:f.get("unit"+n),qty:minor(f.get("qty"+n),3),price:minor(f.get("price"+n),2),...(f.get("kind"+n)?{kind:f.get("kind"+n),code:f.get("code"+n)||""}:{}),...(f.get("catalog_id"+n)?{catalog_id:f.get("catalog_id"+n)}:{})}})};
+  if(selectedContract)inv.contract_id=selectedContract;
   if(printChoice)inv.print_assets=printChoice.selection.snapshot();
   if(!inv.party)throw Error("Выберите контрагента");
   const payload={draft:draft?.id||null,invoice:inv};
@@ -1729,12 +2122,18 @@ async function invoiceForm(draft,copy=null){
    payload.confirm_historical_vat_change=true;
   }
   if(!issue)return write("drafts",payload);
-  return draft?write("drafts/issue",payload):write("invoices",inv)
+  const plan=await confirmLayoutForIssue(originalScope,"invoice",inv.print_assets,{invoice:inv,draft:draft?.id||null},()=>validScope()&&editor.isConnected&&!document.hidden&&org.revision===originalScope.revision);
+  if(plan===null)return;
+  return draft?write("drafts/issue",{...payload,...plan}):write("invoices",{...inv,...plan})
  }
  // Capture values before run() disables the fields. Enter in a text box must
  // never publish or save an invoice by accident.
  function commitInvoice(issue){
   if(!navigationAllowed()||!editor.reportValidity())return;
+  if(!validScope()||!editor.isConnected){alert("Данные изменились в другой вкладке. Обновите список перед новой операцией.");return}
+  // Freeze the selected contract before the asynchronous print preflight.
+  // A preferred-directory response started earlier cannot update the editor.
+  contractSeq++;
   const fields=new FormData(editor);
   return run(()=>submitInvoice(fields,issue))
  }
@@ -1751,7 +2150,7 @@ async function invoiceForm(draft,copy=null){
  editor.addEventListener("change",()=>{markDirty();calcPreview()});
  open(draft?"Черновик":"Новый счёт",editor,orgName,null,false);
  const editorHeader=editor.previousElementSibling;if(editorHeader?.classList){editorHeader.classList.add("invoice-editor-header");if(draft)editorHeader.querySelector(".heading-row")?.append(el("span",{class:"mini-chip wait invoice-editor-status"},"Черновик"))}
- activeDirty=()=>dirty||!!invoiceSuspension;updateButtons();calcPreview();
+ activeDirty=()=>dirty||!!invoiceSuspension;updateButtons();calcPreview();contractButton.disabled=!buyerSelect.value;offerPreferred();
 }
 
 async function downloadPDF(path,revision,filename,share=false){
@@ -1864,6 +2263,7 @@ async function beginForegroundCheck(){
   if(!old&&app.querySelector(".ws-chooser")&&!org){chooseOrg(workspaceChooserStatus);return}
   if(pending){renderPending();return}
   if(old&&(!org||org.id!==old||org.role!==oldRole)){snapshot=null;resetEditor();orgDemo=null;orgProfileReady=null;shellKey="";chooseOrg();alert("Доступ к организации изменился.");return}
+  if(old&&app.querySelector(".catalog-import-screen")&&!directoryImportAllowed()){snapshot=null;resetEditor();chooseOrg();alert("Доступ к импорту изменился.");return}
   if(old&&settingsMode==="root"){settingsHomeVerified();return}
   if(old&&app.querySelector(".settings-organizations")){if(workspacesEnabled())settingsOrgVerified();else settingsHomeVerified();return}
   if(old&&org.revision!==oldRev){
