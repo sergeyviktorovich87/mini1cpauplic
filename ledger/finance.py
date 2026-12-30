@@ -72,7 +72,8 @@ def validate_invoice(org,data,exclude_draft=None):
     if "note" in data:memo_text(data["note"])
     vat=data["vat"]
     if type(vat)!=str or vat not in INVOICE_VAT:raise Reject("invalid_vat")
-    contract=string(data["contract"],180,True)
+    from .contracts import resolve_invoice_contract
+    contract=resolve_invoice_contract(org,p,data)
     if type(data["lines"])!=list or not 1<=len(data["lines"])<=100:raise Reject("invalid_lines")
     lines=[]
     for l in data["lines"]:
@@ -93,17 +94,29 @@ def validate_invoice(org,data,exclude_draft=None):
     # Exact half-up of gross-included VAT, no float.
     vat_total=(2*total*r+(100+r))//(2*(100+r))
     return p,number,d,due,vat,contract,lines,total,vat_total
-def create_invoice(org,data,exclude_draft=None):
+def invoice_render_values(org,data,exclude_draft=None):
     from .records import read_snapshot
     p,number,d,due,vat,contract,lines,total,vat_total=validate_invoice(org,data,exclude_draft)
     seller,buyer,demo=read_snapshot(org,p)
     from .stamp_assets import resolve,pdf_assets
     print_assets=resolve(org,data.get("print_assets",{}))
+    doc=dict(number=number,template="invoice-v3",date=d,due=due,status="issued",demo=demo,seller=seller,buyer=buyer,contract=contract,vat=vat,total=total,vat_total=vat_total,paid=0,lines=[{k:v for k,v in l.items() if k not in ("kind","code")} for l in lines],note=data.get("note",""),print_assets=pdf_assets(print_assets))
+    return p,lines,print_assets,doc
+
+def create_invoice(org,data,exclude_draft=None):
+    p,lines,print_assets,doc=invoice_render_values(org,data,exclude_draft)
+    number,d,due,vat,contract,total,vat_total,seller,buyer,demo=(doc[k] for k in ("number","date","due","vat","contract","total","vat_total","seller","buyer","demo"))
     if Invoice.objects.filter(organization=org).aggregate(n=Sum("total",default=0))["n"]+total>MAX_AGGREGATE:raise Reject("aggregate_limit",409)
     # Do not commit an issued document the exact print renderer cannot handle.
     # The enclosing mutation transaction also rolls back the numbering reservation.
     from .pdf import invoice_document,statement_movement_reference
-    invoice_document(dict(number=number,template="invoice-v3",date=d,due=due,status="issued",demo=demo,seller=seller,buyer=buyer,contract=contract,vat=vat,total=total,vat_total=vat_total,paid=0,lines=[{k:v for k,v in l.items() if k not in ("kind","code")} for l in lines],note=data.get("note",""),print_assets=pdf_assets(print_assets)))
+    layout=None;extra_page=False
+    if "print_layout" in data:
+        if not print_assets or demo:raise Reject("invalid_print_assets")
+        from .print_layout_render import confirm_choice,render_invoice,INVOICE_RENDERER
+        layout,extra_page=confirm_choice(org,"invoice",doc,print_assets,data["print_layout"])
+        render_invoice(doc,layout.payload,extra_page)
+    else:invoice_document(doc)
     # An issued contract is copied verbatim into later payment/sale rows.
     # Check its future print-bound text while the invoice is still editable.
     statement_movement_reference("",contract)
@@ -113,9 +126,12 @@ def create_invoice(org,data,exclude_draft=None):
     InvoiceLineClassification.objects.bulk_create([InvoiceLineClassification(line=o,kind=l["kind"],code=l["code"]) for o,l in zip(objects,lines) if "kind" in l])
     if print_assets:
         from .models import InvoicePrintAssets
-        InvoicePrintAssets.objects.create(invoice=i,**print_assets)
+        saved_assets=InvoicePrintAssets.objects.create(invoice=i,**print_assets)
+        if layout is not None:
+            from .models import InvoiceLayoutSnapshot
+            InvoiceLayoutSnapshot.objects.create(assets=saved_assets,layout=layout,extra_page=extra_page,renderer=INVOICE_RENDERER)
     InvoiceSnapshot.objects.create(invoice=i,seller=seller,buyer=buyer,demo=demo)
-    InvoicePrintMeta.objects.create(invoice=i,template="invoice-v3")
+    InvoicePrintMeta.objects.create(invoice=i,template=INVOICE_RENDERER if layout is not None else "invoice-v3")
     if data.get("note"):InvoiceMemo.objects.create(invoice=i,note=memo_text(data["note"]))
     return {"id":str(i.id),"total":total,"vat_total":vat_total,"status":"issued","paid":0,"due":total}
 def add_movement(org,data):
@@ -174,7 +190,7 @@ def mutation(request,org_id,route,keys,action,roles=("owner","editor"),optional=
     except (ValueError,TypeError,KeyError,UnicodeError):return reply({"error":"invalid_input"},400)
     try:
         with transaction.atomic():
-            if route in ("invoice","issue","realization-copy-reserve"):fresh_issue_actor(request)
+            if route in ("invoice","issue","realization-copy-reserve","print-layouts") or route.startswith("party-contract:") or (route=="draft" and isinstance(data.get("invoice"),dict) and "contract_id" in data["invoice"]):fresh_issue_actor(request)
             org=member(request,org_id)
             if not org:return reply({"error":"not_found"},404)
             if not access(request.user,org,roles):return reply({"error":"forbidden"},403)
@@ -207,7 +223,7 @@ def invoices(request,org_id):
         except OperationalError as e:
             if "locked" not in str(e).lower():raise
             return reply({"error":"retry"},503)
-    return mutation(request,org_id,"invoice",["party","number","date","due","vat","contract","lines"],create_invoice,optional=("note","print_assets"))
+    return mutation(request,org_id,"invoice",["party","number","date","due","vat","contract","lines"],create_invoice,optional=("note","print_assets","print_layout","contract_id"))
 @require_http_methods(["POST"])
 def moves(request,org_id):
     return mutation(request,org_id,"movement",["party","invoice","kind","date","value","contract","reference"],add_movement)

@@ -1,0 +1,194 @@
+name: Mini1C combined contracts and constructor synthetic rehearsal (read only)
+on:
+  push:
+    branches: [candidate/mini1c-contract-constructor-combined-rehearsal]
+permissions:
+  contents: read
+concurrency:
+  group: mini1c-contract-constructor-combined-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    if: >-
+      github.repository == 'sergeyviktorovich87/mini1cpauplic' &&
+      github.repository_id == '1511372361' && github.repository_owner_id == '53120168' &&
+      github.ref == 'refs/heads/candidate/mini1c-contract-constructor-combined-rehearsal' &&
+      github.event_name == 'push' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, full-django]
+    steps:
+      - name: Checkout exact candidate without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact independently reviewed combined tree and harnesses
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+          BASE_TREE: 0a1b0be1201a671eee619f0cd05615932fd3d0a9
+          COMBINED_TREE_LIST_SHA: b11305dbc055cb3bec525fc1d516ce2faf067012cf30278b688be5414571e9d4
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]
+          [[ "$(git rev-parse "$BASE_SHA^{tree}")" == "$BASE_TREE" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          workflow=.github/workflows/mini1c-contract-constructor-combined-rehearsal.yml
+          [[ "$(git diff --name-status "$BASE_SHA" HEAD -- "$workflow")" == $'A\t'"$workflow" ]]
+          [[ "$(git ls-tree HEAD -- "$workflow" | cut -d' ' -f1)" == 100644 ]]
+          python3 - <<'PY'
+          import hashlib,os,subprocess
+          from pathlib import Path
+          pins={
+              'scripts/test_contract_full_browser.cjs':'3d3c05d03218c6a1c26271bcadf395139dc3ef34a923b177498222a64cf4ab8a',
+              'scripts/test_contract_full_browser_runner.py':'9ff5fc7f6964e45eb199b3b5e707972ce8b6cc68126304161e19ef9635b2601d',
+              'scripts/test_contract_full_fixture.py':'0a8f81411e0c9800093e8d898c2ec39f8977b8d67ef833ca55c1e188ab4c8ce9',
+              'scripts/test_constructor_full_browser.cjs':'bf2f403333377f7ad2d1248f70f507c6cdf31eed1bf7f71bec0f7d9d37882228',
+              'scripts/test_constructor_full_runner.py':'f9ffddee960b787f502d252460826a63bae8a4dbad5cf0e4ff67ea79addd29c5',
+              'scripts/test_constructor_full_fixture.py':'4c8d606e412f7a901725e2924abd1c2c1f3cae96dd233c18d5aecb893f5bb175',
+              'scripts/test_contract_layout_capture.cjs':'a977cdfa7ea2579c6b59bc60808b83c7f7d0521183367458461696c184c8f635',
+              'scripts/test_contract_layout_upgrade.py':'5e6a4d67c896ca6e2eea2fd05d0a6c695e9fe2d818fb2f5011b5b60341eddbe5',
+          }
+          for name,digest in pins.items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest
+          skip={b'.github/workflows/mini1c-contract-constructor-combined-rehearsal.yml'}
+          raw=subprocess.check_output(['git','ls-tree','-r','HEAD'])
+          lines=[line for line in raw.splitlines(keepends=True) if line.split(b'\t',1)[1].rstrip(b'\n') not in skip]
+          assert hashlib.sha256(b''.join(lines)).hexdigest()==os.environ['COMBINED_TREE_LIST_SHA']
+          PY
+          printf 'COMBINED_EXACT_CANDIDATE_OK %s %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+      - name: Install pinned synthetic test prerequisites
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mini1c-ci"
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          python -m pip install -r requirements.txt
+          if [[ "$ENGINE" == full-django ]]; then
+            if ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends poppler-utils
+            fi
+            command -v pdftotext
+          else
+            npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.58.2
+            "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+            command -v openssl
+            command -v ss
+          fi
+      - name: Verify all Node tests and precise late preferred regression (red then green)
+        if: matrix.engine == 'full-django'
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/combined-proof"; mkdir -p "$proof"
+          # Construct a counterfactual test in a disposable directory, not a
+          # modified working tree. Only the single guard is removed in-memory.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,json
+          p=Path('scripts/test_contract_layout_capture.cjs');s=p.read_text()
+          exact='commit=extract(" function commitInvoice(issue){","\\n editor=el(");'
+          assert s.count(exact)==1
+          s=s.replace(exact,'commit=extract(" function commitInvoice(issue){","\\n editor=el(").replace("contractSeq++;","");')
+          source='require("node:path").join(__dirname,"../web/server-ui.js")'
+          assert s.count(source)==1
+          s=s.replace(source,json.dumps(str(Path('web/server-ui.js').resolve())))
+          (Path(os.environ['RUNNER_TEMP'])/'capture-red.cjs').write_text(s)
+          PY
+          if node "$RUNNER_TEMP/capture-red.cjs" >"$proof/capture-red.log" 2>&1; then
+            echo 'Counterfactual late-preferred race unexpectedly passed'; exit 1
+          fi
+          grep -Fq 'AssertionError [ERR_ASSERTION]' "$proof/capture-red.log"
+          grep -Fq "current: 'Предпочтительный'" "$proof/capture-red.log"
+          grep -Fq "selectedContract: 'late-id'" "$proof/capture-red.log"
+          ! grep -Fxq 'CONTRACT_LAYOUT_CAPTURE_OK 2/2' "$proof/capture-red.log"
+          for f in scripts/test_*_client.cjs scripts/test_contract_layout_capture.cjs; do
+            echo "=== $f"; node "$f"
+          done | tee "$proof/node.log"
+          grep -Fxq 'CONTRACT_LAYOUT_CAPTURE_OK 2/2' "$proof/node.log"
+          grep -Fxq 'CONTRACT_LAYOUT_CONTINUATION_OK 6/6' "$proof/node.log"
+          grep -Fxq 'CONTRACT_DELAYED_SESSION_OK 6/6' "$proof/node.log"
+          grep -q '^PRINT_LAYOUT_CLIENT_OK ' "$proof/node.log"
+          echo COMBINED_NODE_RED_GREEN_OK
+      - name: Run full file-backed synthetic Django suite and exact forward migration
+        if: matrix.engine == 'full-django'
+        env:
+          BASE_SHA: c1bea3b6b4312cb78f63e86c0440a09d5c42feb8
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export MINI_SECRET_KEY=synthetic-key-for-layout-test-long-0123456789-abcdefghijk MINI_HOST=testserver MINI_PRODUCTION=0 MINI_WORKSPACES_ENABLED=0
+          export MINI_DB="$RUNNER_TEMP/base.sqlite3" MINI_TEST_DB="$RUNNER_TEMP/test-combined.sqlite3"
+          proof="$RUNNER_TEMP/combined-proof"; export MINI_LAYOUT_PROOF_DIR="$proof/pdfs"
+          mkdir -p "$MINI_LAYOUT_PROOF_DIR"
+          python manage.py makemigrations --check --dry-run
+          python manage.py test ledger --noinput -v 1 2>&1 | tee "$proof/django.log"
+          grep -Eq '^Ran 264 tests in ' "$proof/django.log"
+          grep -Fxq OK "$proof/django.log"
+          for name in invoice-1-rows-custom invoice-100-rows-custom act-custom-copy upd2-custom-copy; do test -s "$MINI_LAYOUT_PROOF_DIR/$name.pdf"; done
+          base="$RUNNER_TEMP/mini1c-exact-base"; mkdir "$base"
+          git archive "$BASE_SHA" | tar -xf - -C "$base"
+          python scripts/test_contract_layout_upgrade.py --base-source "$base" 2>&1 | tee "$proof/upgrade.log"
+          grep -q '^CONTRACT_LAYOUT_FORWARD_UPGRADE_OK 33 historical tables unchanged; PDF SHA256 ' "$proof/upgrade.log"
+          echo COMBINED_FULL_FILE_BACKED_OK
+      - name: Run contract directory browser on its own independent HTTPS fixture
+        if: matrix.engine != 'full-django'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          unset MINI_BROWSER_PATH
+          proof="$RUNNER_TEMP/combined-proof"; mkdir -p "$proof/contracts"
+          [[ -z "$(ss -H -ltn 'sport = :18443')" ]]
+          python scripts/test_contract_full_browser_runner.py --browser "$ENGINE" --proof "$proof/contracts" | tee "$proof/contract-browser.log"
+          grep -Fxq CONTRACT_FULL_FIXTURE_HTTPS_OK "$proof/contract-browser.log"
+          grep -Fxq "CONTRACT_FULL_BROWSER_OK $ENGINE" "$proof/contract-browser.log"
+          grep -Fxq CONTRACT_FULL_BROWSER_DB_OK "$proof/contract-browser.log"
+          for label in directory picker; do for width in 320 390 720 1440; do test -s "$proof/contracts/$label-$width.png"; done; done
+          [[ -z "$(ss -H -ltn 'sport = :18443')" ]]
+          printf 'COMBINED_CONTRACT_BROWSER_PROOF_OK %s\n' "$ENGINE"
+      - name: Run cross-feature contract and graphical issuance browser on fresh HTTPS fixture
+        if: matrix.engine != 'full-django'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/mini1c-ci/bin/activate"
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          unset MINI_BROWSER_PATH
+          proof="$RUNNER_TEMP/combined-proof"; mkdir -p "$proof/constructor"
+          [[ -z "$(ss -H -ltn 'sport = :18443')" ]]
+          python scripts/test_constructor_full_runner.py --browser "$ENGINE" --proof "$proof/constructor" | tee "$proof/constructor-browser.log"
+          grep -Fxq CONSTRUCTOR_FULL_FIXTURE_HTTPS_OK "$proof/constructor-browser.log"
+          grep -Fxq "CONSTRUCTOR_FULL_BROWSER_OK $ENGINE" "$proof/constructor-browser.log"
+          grep -Fxq CONSTRUCTOR_FULL_BROWSER_DB_OK "$proof/constructor-browser.log"
+          grep -Fxq CONSTRUCTOR_FOLD_COSMETIC_16_OK "$proof/constructor-browser.log"
+          for width in 320 390 720 1440; do for size in 100 125; do for theme in light dark; do test -s "$proof/constructor/layout-cosmetic-$width-$size-$theme.png"; done; done; done
+          for width in 390 720 1440; do test -s "$proof/constructor/layout-$width.png"; done
+          test -s "$proof/constructor/layout-sample.pdf"
+          test -s "$proof/constructor/invoice-browser.pdf"
+          [[ -z "$(ss -H -ltn 'sport = :18443')" ]]
+          printf 'COMBINED_CONSTRUCTOR_CONTRACT_BROWSER_PROOF_OK %s\n' "$ENGINE"
+      - name: Retain only synthetic screenshots PDFs and verification log markers
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: combined-synthetic-${{ matrix.engine }}
+          path: |
+            ${{ runner.temp }}/combined-proof/*.log
+            ${{ runner.temp }}/combined-proof/contracts/*.png
+            ${{ runner.temp }}/combined-proof/constructor/*.png
+            ${{ runner.temp }}/combined-proof/constructor/*.pdf
+            ${{ runner.temp }}/combined-proof/pdfs/*.pdf
+          if-no-files-found: warn
+          retention-days: 7

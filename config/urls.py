@@ -20,8 +20,12 @@ urlpatterns += [
  path("api/v1/orgs/<uuid:org_id>/buyers",records.buyers),
  path("api/v1/orgs/<uuid:org_id>/catalog",records.catalog),
 ]
+from ledger import contracts
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/parties/<uuid:party_id>/contracts",contracts.directory)]
 from ledger import stamp_assets
 urlpatterns += [path("api/v1/orgs/<uuid:org_id>/print-assets",stamp_assets.assets)]
+from ledger import print_layout_views
+urlpatterns += [path("api/v1/orgs/<uuid:org_id>/print-layouts",print_layout_views.layouts),path("api/v1/orgs/<uuid:org_id>/print-layouts/preview",print_layout_views.preview),path("api/v1/orgs/<uuid:org_id>/print-layouts/document-preflight",print_layout_views.document_preflight),path("api/v1/orgs/<uuid:org_id>/print-layouts/available",print_layout_views.available)]
 from ledger import drafts
 urlpatterns += [
  path("api/v1/orgs/<uuid:org_id>/drafts",drafts.drafts),
