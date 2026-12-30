@@ -286,3 +286,29 @@ class RealizationIllustratedCopy(models.Model):
 
     class Meta:
         constraints=[models.CheckConstraint(condition=models.Q(stamp__isnull=False)|models.Q(signature__isnull=False),name="realization_copy_assets_nonempty")]
+
+
+class CatalogSourceEntry(models.Model):
+    """Immutable external identity and a separate, not-yet-selectable entry."""
+    id=models.UUIDField(primary_key=True,default=uuid4,editable=False)
+    organization=models.ForeignKey(Organization,on_delete=models.PROTECT)
+    source_key=models.CharField(max_length=64)
+    source_uuid=models.UUIDField()
+    source_name=models.CharField(max_length=190)
+    source_unit=models.CharField(max_length=12)
+    source_article=models.CharField(max_length=30,blank=True)
+    name=models.CharField(max_length=190)
+    unit=models.CharField(max_length=12)
+    code=models.CharField(max_length=30,blank=True)
+    pending_price=models.PositiveBigIntegerField(null=True,blank=True)
+    pending_kind=models.CharField(max_length=8,null=True,blank=True)
+    catalog_item=models.OneToOneField(CatalogItem,on_delete=models.PROTECT,null=True,blank=True,related_name='source_entry')
+    archived=models.BooleanField(default=False)
+
+    class Meta:
+        constraints=[
+            models.UniqueConstraint(fields=('organization','source_key','source_uuid'),name='catalog_source_identity_unique'),
+            models.CheckConstraint(condition=models.Q(pending_price__isnull=True)|models.Q(pending_price__lte=999999999999),name='catalog_source_price_range'),
+            models.CheckConstraint(condition=models.Q(pending_kind__isnull=True)|models.Q(pending_kind__in=['goods','service']),name='catalog_source_kind_valid'),
+            models.CheckConstraint(condition=models.Q(catalog_item__isnull=True)|models.Q(pending_price__isnull=False,pending_kind__isnull=False,archived=False),name='catalog_source_complete_valid'),
+        ]
