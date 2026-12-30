@@ -38,7 +38,10 @@ def issue_draft(org,data):
     dr=InvoiceDraft.objects.filter(organization=org,id=uuid(data["draft"])).first()
     if not dr:raise Reject("not_found",404)
     if dr.issued_invoice_id:raise Reject("already_issued",409)
-    result=create_invoice(org,dr.data,exclude_draft=dr.id)
+    # Layout confirmation is transient; do not make a stale design implicit
+    # when reopening or issuing a previously saved draft.
+    data_to_issue=dr.data|({"print_layout":data["print_layout"]} if "print_layout" in data else {})
+    result=create_invoice(org,data_to_issue,exclude_draft=dr.id)
     dr.issued_invoice_id=result["id"];dr.save(update_fields=["issued_invoice"])
     return result
 @require_http_methods(["GET","POST"])
@@ -77,7 +80,7 @@ def discard(request,org_id):
 
 @require_http_methods(["POST"])
 def issue(request,org_id):
-    return mutation(request,org_id,"issue",["draft"],issue_draft,optional=("invoice","confirm_historical_vat_change"))
+    return mutation(request,org_id,"issue",["draft"],issue_draft,optional=("invoice","confirm_historical_vat_change","print_layout"))
 @require_GET
 def detail(request,org_id,invoice_id):
     def read(org):

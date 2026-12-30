@@ -264,7 +264,7 @@ class RealizationDocument(models.Model):
             models.UniqueConstraint(fields=["organization","kind","year","number"],name="realization_unique_number"),
             models.UniqueConstraint(fields=["invoice"],condition=models.Q(invoice__isnull=False,status="prepared"),name="realization_invoice_once"),
         ]
-from .stamp_models import PrintAsset, InvoicePrintAssets
+from .stamp_models import PrintAsset, InvoicePrintAssets, PrintLayoutVersion, InvoiceLayoutSnapshot, CopyLayoutSnapshot
 
 class RealizationPaper(models.Model):
     """The prepared document is already immutable; only the chosen paper

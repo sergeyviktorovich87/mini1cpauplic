@@ -62,7 +62,7 @@ class Sheet:
         self.c.save();return self.b.getvalue()
 def details_text(d):
     return ", ".join(x for x in [d.get("name"),"ИНН "+d["inn"] if d.get("inn") else "","КПП "+d["kpp"] if d.get("kpp") else "",d.get("address")] if x)
-def invoice(d,money,qty,date_words,amount_words,fmt_date):
+def invoice(d,money,qty,date_words,amount_words,fmt_date,*,custom=None,plan=None):
     raw_title=f"Счет на оплату № {d['number']} от {date_words(d['date'])}"
     warning="АННУЛИРОВАН · НЕ ОПЛАЧИВАТЬ" if d["status"]=="void" else ("ОПЛАЧЕН · НЕ ОПЛАЧИВАТЬ ПОВТОРНО" if d["paid"]==d["total"] else "")
     if d["demo"]:warning="ДЕМО · "+(warning or "НЕ ДЛЯ ОПЛАТЫ")
@@ -145,6 +145,28 @@ def invoice(d,money,qty,date_words,amount_words,fmt_date):
     for j,line in enumerate(signer):a.text(515.7,y+.6+j*10,line,8,align="right")
     a.line(line_start,y+4+(len(signer)-1)*10,517.7,y+4+(len(signer)-1)*10)
     images=d.get("print_assets",{})
+    if custom is not None:
+        # New version only; legacy code path below remains unchanged. The
+        # chosen page mode must be frozen from an explicit actual preview.
+        from .print_layout import canonical,needs_extra_page,draw_graphics
+        canonical("invoice",custom["payload"])
+        if not images:raise Reject("invalid_print_assets")
+        if not d["demo"] and d["status"]!="void":
+            floor=y+max(1,len(signer))*10+8
+            extra=needs_extra_page("invoice",custom["payload"],images,floor)
+            if plan is not None:plan.update(extra_required=extra,pages=a.page)
+            else:
+                mode=custom["extra_page"]
+                if type(mode)!=bool or (extra and not mode):raise Reject("print_layout_preflight_required",409)
+                if mode:
+                    a.add()
+                    a.text(35.8,58,"Отдельный графический лист · изображения, не электронная подпись",8)
+                else:
+                    # Label in the free strip immediately preceding graphics.
+                    from .print_layout import graphic_top
+                    a.text(35.8,graphic_top("invoice",custom["payload"],images)-2,"Графические изображения · не электронная подпись",8)
+                draw_graphics(a.c,"invoice",custom["payload"],images)
+        return a.out()
     if images and d["status"]!="void" and not d["demo"]:
         from reportlab.lib.utils import ImageReader
         if y+len(signer)*10+125>780:a.add();y=58
