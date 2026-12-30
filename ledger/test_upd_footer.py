@@ -34,7 +34,8 @@ class UPDFooter(fixtures.IllustratedCopy):
                 self.assertLess(box(l,"yMax"),box(n,"yMin"),t)
         return len(pages)
 
-    def test_upd_new_footer_layout_and_old_templates(self):
+    @patch("ledger.realization_paper.new_paper_template",side_effect=lambda kind:"realization-paper-v2" if kind=="upd2" else "realization-paper-v1")
+    def test_upd_new_footer_layout_and_old_templates(self,_legacy):
         self.live()
         extra=dict(lines=[dict(name="Канат учебный",unit="кг",qty=230,price=395000,kind="goods"),dict(name="Мелкая деталь",unit="шт",qty=5,price=100,kind="goods")],seller_authority="Устав",buyer_authority="Устав",location="Учебный объект")
         # Use the old template reservation route to simulate already saved paper/copy rows.
@@ -70,7 +71,8 @@ class UPDFooter(fixtures.IllustratedCopy):
         self.assertEqual(RealizationPaper.objects.get(document_id=self.paper("act")).template,"realization-paper-v1")
         self.assertEqual(Movement.objects.count(),0)
 
-    def test_long_upd_geometry_and_version_pair(self):
+    @patch("ledger.realization_paper.new_paper_template",side_effect=lambda kind:"realization-paper-v2" if kind=="upd2" else "realization-paper-v1")
+    def test_long_upd_geometry_and_version_pair(self,_legacy):
         self.live();stamp=self.upload();signature=self.upload("signature","blue")
         lines=[dict(name=f"Позиция {n:03d} — "+("Учебный материал "*9).strip(),unit="кг",qty=230,price=395000,kind="goods") for n in range(1,101)]
         i=self.paper("upd2",lines=lines)

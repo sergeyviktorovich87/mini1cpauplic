@@ -68,7 +68,11 @@ class Paper(TestCase):
         i=self.prepare();r=self.post("/paper",{"document":i});self.assertEqual(r.status_code,201,r.content)
         p=self.get(i,"/paper");self.assertEqual(p.status_code,200,p.content[:100])
         printed=subprocess.check_output(["pdftotext","-layout","-","-"],input=p.content).decode()
-        self.assertIn("НЕ ПОДПИСАН",printed);self.assertNotIn("ДЕМО",printed);self.assertNotIn(pr.data["acc"],printed)
+        self.assertIn("НЕ ПОДПИСАН",printed);self.assertNotIn("ДЕМО",printed);self.assertIn(pr.data["acc"],printed)
+        from . import realization_paper as renderer
+        with patch.object(renderer,"new_paper_template",return_value="realization-paper-v1"):
+            old=self.prepare();self.assertEqual(self.post("/paper",{"document":old}).status_code,201)
+        self.assertNotIn(pr.data["acc"],subprocess.check_output(["pdftotext","-layout","-","-"],input=self.get(old,"/paper").content).decode())
         # A previous-year number must not be used for a new unsigned print reservation.
         i=self.prepare(date="2025-12-20",event_date="2025-12-19")
         self.assertEqual(self.post("/paper",{"document":i}).json()["error"],"paper_number_year_review_required")

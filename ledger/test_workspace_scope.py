@@ -60,6 +60,26 @@ class WorkspaceScopeTests(TestCase):
       WorkspaceMembership.objects.filter(workspace=self.wa,user=self.b).update(active=False)
       return b"%PDF-PRIVATE-SYNTHETIC"
     path=f"/api/v1/orgs/{self.oa.id}/parties/{party.id}/statement/pdf"
-    with patch("ledger.pdf.statement_document",side_effect=render):
+    with patch("ledger.print_forms_2026.statement_document_v2",side_effect=render) as intercepted:
       r=c.get(path,{"revision":0,"from":today,"to":today},secure=True)
+    intercepted.assert_called_once()
+    self.assertEqual(r.status_code,404);self.assertNotIn(b"%PDF-PRIVATE",r.content);self.assertNotIn("Content-Disposition",r)
+
+ def test_saved_v1_pdf_revocation_preserves_original_renderer(self):
+    from unittest.mock import patch
+    from ledger.models import StatementDocument
+    from django.utils import timezone
+    party=Party.objects.create(organization=self.oa,name="Synthetic buyer")
+    today=timezone.localdate()
+    d=dict(from_=today.isoformat(),to=today.isoformat(),seller="Synthetic seller",buyer=party.name,contract="",demo=True,start=0,debit=0,credit=0,end=0,rows=[])
+    d["from"]=d.pop("from_")
+    doc=StatementDocument.objects.create(organization=self.oa,party=party,date=today,year=today.year,number=1,data=d,template="statement-v1")
+    c=self.client_for(self.b)
+    def render(_):
+      WorkspaceMembership.objects.filter(workspace=self.wa,user=self.b).update(active=False)
+      return b"%PDF-PRIVATE-SYNTHETIC"
+    path=f"/api/v1/orgs/{self.oa.id}/statement-documents/{doc.id}/pdf"
+    with patch("ledger.pdf.statement_document",side_effect=render) as intercepted:
+      r=c.get(path,{"revision":0},secure=True)
+    intercepted.assert_called_once()
     self.assertEqual(r.status_code,404);self.assertNotIn(b"%PDF-PRIVATE",r.content);self.assertNotIn("Content-Disposition",r)

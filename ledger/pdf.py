@@ -264,13 +264,19 @@ def statement_pdf(request,org_id,party_id):
         pr=OrganizationProfile.objects.filter(organization=org).first()
         if not pr:raise Reject("seller_profile_required",409)
         return statement_snapshot(org,p,f,t,c,export=True)|{"seller":org.name,"buyer":p.name,"from":f,"to":t,"contract":c,"demo":pr.demo}
-    return protected(request,org_id,snap,statement_document,lambda d:f"statement-{d['from'].isoformat()}-{d['to'].isoformat()}.pdf")
+    from .print_forms_2026 import statement_document_v2
+    return protected(request,org_id,snap,statement_document_v2,lambda d:f"statement-{d['from'].isoformat()}-{d['to'].isoformat()}.pdf")
 
 @require_GET
 def saved_statement_pdf(request,org_id,statement_id):
     def snap(org):
         doc=StatementDocument.objects.filter(organization=org,id=statement_id).first()
         if not doc:raise Reject("not_found",404)
-        if doc.template!="statement-v1":raise Reject("unsupported_template",409)
-        return doc.data|{"number":doc.number,"document_date":doc.date.isoformat()}
-    return protected(request,org_id,snap,statement_document,lambda d:f"statement-{d['document_date'][:4]}-{d['number']}.pdf")
+        if doc.template not in ("statement-v1","statement-v2"):raise Reject("unsupported_template",409)
+        return doc.data|{"number":doc.number,"document_date":doc.date.isoformat(),"_print_template":doc.template}
+    def render(d):
+        if d["_print_template"]=="statement-v2":
+            from .print_forms_2026 import statement_document_v2
+            return statement_document_v2(d)
+        return statement_document(d)
+    return protected(request,org_id,snap,render,lambda d:f"statement-{d['document_date'][:4]}-{d['number']}.pdf")

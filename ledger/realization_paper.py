@@ -17,11 +17,14 @@ TEMPLATE="realization-paper-v1"
 COPY_TEMPLATE="realization-copy-v1"
 UPD_TEMPLATE="realization-paper-v2"
 UPD_COPY_TEMPLATE="realization-copy-v2"
-COPY_TEMPLATES={TEMPLATE:COPY_TEMPLATE,UPD_TEMPLATE:UPD_COPY_TEMPLATE}
+ACT_2026="realization-paper-v3"
+UPD_2026="realization-paper-v4"
+NEW_TEMPLATES={ACT_2026:"act",UPD_2026:"upd2"}
+COPY_TEMPLATES={TEMPLATE:COPY_TEMPLATE,UPD_TEMPLATE:UPD_COPY_TEMPLATE,ACT_2026:"realization-copy-v5",UPD_2026:"realization-copy-v6"}
 DISCLAIMER="Печать на бумаге для собственноручной подписи. Электронных подписей нет. Экземпляр не подтверждает принятие до подписания."
 
 def new_paper_template(kind):
-    return UPD_TEMPLATE if kind=="upd2" else TEMPLATE
+    return UPD_2026 if kind=="upd2" else ACT_2026
 
 def section(rows,widths):
     t=Table(rows,colWidths=widths,hAlign="LEFT",splitByRow=1)
@@ -37,7 +40,7 @@ def exact_text(value,limit,empty=False):
 
 def require_snapshot(d, *, activated=False):
     # Strictly demo-only and not routed; old prepared templates always rejected.
-    if type(d)!=dict or d.get("template") not in COPY_TEMPLATES or d.get("kind") not in ("act","upd2") or (d["template"]==UPD_TEMPLATE and d["kind"]!="upd2") or type(d.get("demo"))!=bool:raise Reject("unsupported_paper_template",409)
+    if type(d)!=dict or d.get("template") not in COPY_TEMPLATES or d.get("kind") not in ("act","upd2") or (d["template"]==UPD_TEMPLATE and d["kind"]!="upd2") or (d["template"] in NEW_TEMPLATES and NEW_TEMPLATES[d["template"]]!=d["kind"]) or type(d.get("demo"))!=bool:raise Reject("unsupported_paper_template",409)
     if not d["demo"] and not activated:raise Reject("paper_print_not_activated",409)
     required=KEYS|{"invoice_reference","seller","buyer","demo","template","total","vat_total"}
     if not required<=set(d)<=required|META_KEYS|{"transfer"}:raise Reject("invalid_paper_snapshot")
@@ -128,7 +131,7 @@ def illustrated_seller_assets(images):
 def print_paper_specimen(d, *, activated=False, illustrations=None, custom=None, plan=None):
     require_snapshot(d,activated=activated)
     if illustrations is not None and (d["demo"] or not illustrations or set(illustrations)-{"stamp","signature"}):raise Reject("invalid_print_assets")
-    wide=d["kind"]=="upd2";footer_notice=d["template"]==UPD_TEMPLATE;pagesize=landscape(A4) if wide else A4; width=760 if wide else 510
+    wide=d["kind"]=="upd2";footer_notice=d["template"] in (UPD_TEMPLATE,UPD_2026);pagesize=landscape(A4) if wide else A4; width=760 if wide else 510
     title=("УНИВЕРСАЛЬНЫЙ ПЕРЕДАТОЧНЫЙ ДОКУМЕНТ" if wide else "АКТ ВЫПОЛНЕННЫХ РАБОТ (ОКАЗАННЫХ УСЛУГ)")+" № "+str(d["number"])
     story=[p(title,13 if wide else 12,True)]
     if wide:story += [p("Статус: 2 | Передаточный документ. Не счёт-фактура.",10,True)]
@@ -162,6 +165,10 @@ def print_paper_specimen(d, *, activated=False, illustrations=None, custom=None,
     if illustrations is not None and custom is None:l+=illustrated_seller_assets(illustrations)
     story += [Spacer(1,6),KeepTogether([section([[l,r]],[width/2,width/2])])]
     if not footer_notice:story += [Spacer(1,5),p(DISCLAIMER,8)]
+    if d["template"] in NEW_TEMPLATES:
+        from .print_forms_2026 import paper_story
+        story=paper_story(d,width,illustrations,custom)
+        if not footer_notice:story += [Spacer(1,5),p(DISCLAIMER,8)]
     # Custom copy only: measure ordinary occupied floor first using the exact
     # story/renderer, then render the validated graphics on the final sheet.
     # No production route invokes this experimental branch yet.

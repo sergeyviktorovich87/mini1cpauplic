@@ -29,8 +29,13 @@ def save(org,d):
     data["from"]=data.pop("from_")
     # Validate exactly the saved snapshot before replacing an existing act.
     from .pdf import statement_document
-    statement_document(data|{"number":n,"document_date":document_date.isoformat()})
-    values={"party":p,"number":n,"date":document_date,"year":document_date.year,"data":data,"template":"statement-v1"}
+    template=rec.template if rec else "statement-v2"
+    if template=="statement-v2":
+        from .print_forms_2026 import statement_document_v2
+        statement_document_v2(data|{"number":n,"document_date":document_date.isoformat()})
+    elif template=="statement-v1":statement_document(data|{"number":n,"document_date":document_date.isoformat()})
+    else:raise Reject("unsupported_template",409)
+    values={"party":p,"number":n,"date":document_date,"year":document_date.year,"data":data,"template":template}
     if rec:
         for k,v in values.items():setattr(rec,k,v)
         rec.save(update_fields=list(values))
